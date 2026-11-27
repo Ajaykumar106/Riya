@@ -1057,7 +1057,8 @@ async function callGeminiAgent(sysPrompt, messagesList, context = {}, fallbackFn
     system_instruction: { parts: [{ text: sysPrompt }] },
     contents: contents,
     tools: [
-      { function_declarations: FUNCTION_DECLARATIONS }
+      { function_declarations: FUNCTION_DECLARATIONS },
+      { googleSearch: {} }
     ],
     generationConfig: {
       temperature: parseFloat(process.env.GEMINI_TEMPERATURE || '0.3'),
@@ -1069,15 +1070,13 @@ async function callGeminiAgent(sysPrompt, messagesList, context = {}, fallbackFn
 
   const modelsToTry = [
     process.env.GEMINI_MODEL,
-    'gemini-3.1-flash-lite',
-    'gemini-flash-lite-latest',
-    'gemini-3-flash-preview',
+    'gemini-4-hydrogen',
+    'gemini-4-argon',
+    'gemini-3.8-flash',
     'gemini-3.5-flash',
-    'gemini-3.5-flash-lite',
-    'gemini-3.6-flash',
-    'gemini-3.7-flash',
-    'gemini-3.1-pro-preview',
-    'gemini-pro-latest'
+    'gemini-2.5-flash',
+    'gemini-2.0-flash',
+    'gemini-1.5-flash'
   ].filter(Boolean);
 
   let turns = 0;
@@ -1087,21 +1086,46 @@ async function callGeminiAgent(sysPrompt, messagesList, context = {}, fallbackFn
   while (turns < maxTurns) {
     turns++;
     let responseData = null;
+    let usedModel = '';
+
+    // Try each model; if a model rejects the tools combination,
+    // fall back to function_declarations only (without googleSearch).
+    const toolVariants = [
+      [
+        { function_declarations: FUNCTION_DECLARATIONS },
+        { googleSearch: {} }
+      ],
+      [
+        { function_declarations: FUNCTION_DECLARATIONS }
+      ]
+    ];
 
     for (const model of modelsToTry) {
-      try {
-        const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${cleanKey}`;
-        const res = await fetch(url, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(payload)
-        });
-        const data = await res.json();
-        if (data.candidates && data.candidates[0]?.content) {
-          responseData = data.candidates[0].content;
-          break;
+      for (const toolCfg of toolVariants) {
+        try {
+          const attemptPayload = { ...payload, tools: toolCfg };
+          const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${cleanKey}`;
+          const res = await fetch(url, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(attemptPayload)
+          });
+          const data = await res.json();
+          if (data.candidates && data.candidates[0]?.content) {
+            responseData = data.candidates[0].content;
+            usedModel = model;
+            // On subsequent turns, re-use same model and tools config
+            payload.tools = toolCfg;
+            break;
+          }
+          if (data.error) {
+            console.warn(`>> [Agent] ${model} rejected tools config: ${data.error.message?.slice(0, 120)}`);
+          }
+        } catch (err) {
+          console.warn(`>> [Agent] ${model} network error: ${err.message?.slice(0, 80)}`);
         }
-      } catch (_) {}
+      }
+      if (responseData) break;
     }
 
     if (!responseData || !responseData.parts || !responseData.parts.length) {
@@ -1110,6 +1134,10 @@ async function callGeminiAgent(sysPrompt, messagesList, context = {}, fallbackFn
         return { text: fallbackText };
       }
       return { text: "Task completed." };
+    }
+
+    if (turns === 1 && usedModel) {
+      console.log(`>> [Agent] Active model: ${usedModel}`);
     }
 
     // Check if Gemini invoked a function call

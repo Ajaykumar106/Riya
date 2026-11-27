@@ -215,18 +215,18 @@ app.get('/api/models', (req, res) => {
       gemini: {
         configured: Boolean(geminiClean),
         primaryModel: GEMINI_MODEL,
-        role: "JARVIS Core Reasoning Engine",
+        role: "Stark Trinity Core Reasoning & Tool Agent (Search + Function Calling)",
         models: [
           GEMINI_MODEL,
-          'gemini-3.1-flash-lite',
-          'gemini-flash-lite-latest',
-          'gemini-3.5-flash',
-          'gemini-3.1-pro-preview'
+          'gemini-4-hydrogen',
+          'gemini-4-argon',
+          'gemini-3.8-flash',
+          'gemini-3.5-flash'
         ]
       },
       groq: {
         configured: Boolean(groqClean),
-        role: "FRIDAY High-Speed Sub-Second Tactical Execution (500+ tok/s)",
+        role: "High-Speed Tactical Fallback (500+ tok/s)",
         models: [
           process.env.GROQ_MODEL || 'deepseek-r1-distill-llama-70b',
           'llama-3.3-70b-versatile',
@@ -235,13 +235,11 @@ app.get('/api/models', (req, res) => {
       },
       openrouter: {
         configured: Boolean(openRouterClean),
-        role: "Universal Frontier Multi-Model & Quota Preserver Engine",
+        role: "Multi-Model Fallback Engine (Used ONLY when Gemini fails)",
         models: [
           process.env.OPENROUTER_MODEL || 'meta-llama/llama-3.3-70b-instruct',
           'deepseek/deepseek-chat',
-          'qwen/qwen-2.5-72b-instruct',
-          'meta-llama/llama-3.1-8b-instruct',
-          'mistralai/mistral-small-24b-instruct-2501'
+          'qwen/qwen-2.5-72b-instruct'
         ]
       },
       localLlm: {
@@ -250,11 +248,11 @@ app.get('/api/models', (req, res) => {
         model: process.env.LOCAL_LLM_MODEL || 'deepseek-r1:8b',
         role: "Local Edge Sandbox Inference"
       },
-      godEye: {
+      spatialEngine: {
         status: "Online",
         spatialUrl: "/spatial",
         liveFeed: "http://localhost:4173",
-        role: "EDITH Global Spatial & System Telemetry HUD"
+        role: "Stark Trinity 3D Spatial & System Telemetry HUD"
       }
     },
     starkTrinity: {
@@ -1262,15 +1260,13 @@ async function callGemini(sysPrompt, messagesList) {
 
     const modelsToTry = [
       process.env.GEMINI_MODEL,
-      'gemini-3.1-flash-lite',
-      'gemini-flash-lite-latest',
-      'gemini-3-flash-preview',
+      'gemini-4-hydrogen',
+      'gemini-4-argon',
+      'gemini-3.8-flash',
       'gemini-3.5-flash',
-      'gemini-3.5-flash-lite',
-      'gemini-3.6-flash',
-      'gemini-3.7-flash',
-      'gemini-3.1-pro-preview',
-      'gemini-pro-latest'
+      'gemini-2.5-flash',
+      'gemini-2.0-flash',
+      'gemini-1.5-flash'
     ].filter(Boolean);
 
     const attempts = [
@@ -1811,14 +1807,13 @@ app.post('/api/chat', async (req, res) => {
       SELF_URL
     };
 
-    const needsSearchOrVision = isSearchOrMediaRequest(hist);
+    // ── ALWAYS USE AGENT MODE (TOOLS + SEARCH + REASONING) ──────────────
+    // NEVER downgrade to plain text chatbot. Every single message goes
+    // through the full Gemini Agent loop with all 23 tools available.
+    // OpenRouter/Groq are ONLY used as fallback inside callGeminiAgent
+    // when Gemini itself fails — never as a shortcut that skips tools.
     let agentRes = { text: '' };
-    if (!needsSearchOrVision && (GROQ_KEY || OPENROUTER_KEY)) {
-      const textRes = await callGemini(sys, hist);
-      agentRes = { text: textRes };
-    } else {
-      agentRes = await callGeminiAgent(sys, hist, agentCtx, callGemini);
-    }
+    agentRes = await callGeminiAgent(sys, hist, agentCtx, callGemini);
     let finalAnswer = agentRes.text;
 
     // Autonomous ReAct Sandbox Execution if task involves running code
@@ -2038,30 +2033,21 @@ Unka access unlock ho jayega aur wo authorized database mein add ho jayenge. Aap
 ⚡ **Currently Active:** \`${lastUsedProvider}\`
 🏛️ **Stark Trinity Architecture:** Online
 
-1️⃣ **Core Intelligence & Reasoning:**
-• Provider: \`Google Gemini\` (Search Grounding & Multimodal)
-• Status: ${geminiClean ? '🟢 Active & Ready' : '🔴 Standby'}
-• Model Chain: \`${GEMINI_MODEL}\`, \`gemini-3.1-flash-lite\`, \`gemini-3.5-flash\`
+1️⃣ **Core Intelligence & Tool Agent (PRIMARY — ALWAYS ACTIVE):**
+• Provider: \`Google Gemini\` (Search Grounding + 23 Native Tools + Function Calling)
+• Status: ${geminiClean ? '🟢 Active & Ready' : '🔴 Missing API Key'}
+• Model Chain: \`${GEMINI_MODEL}\`, \`gemini-4-hydrogen\`, \`gemini-4-argon\`, \`gemini-3.8-flash\`
+• Role: EVERY query goes through Gemini Agent with live Google Search + all tools.
 
-2️⃣ **Universal Multi-Model Engine (Primary Workhorse):**
-• Provider: \`OpenRouter Multi-Model Router\`
-• Status: ${openRouterClean ? '🟢 Active & Ready' : '⚪ Standby'}
-• Model Chain: \`meta-llama/llama-3.3-70b-instruct\`, \`deepseek/deepseek-chat\`, \`qwen/qwen-2.5-72b-instruct\`
-
-3️⃣ **Tactical Sub-Second Fallback:**
-• Provider: \`Groq Cloud (LPU Inference)\`
-• Status: ${groqClean ? '🟢 Active & Ready' : '⚪ Standby'}
-• Model Chain: \`llama-3.3-70b-versatile\`, \`deepseek-r1-distill-llama-70b\`
-
-4️⃣ **Edge Sandbox Layer:**
-• Provider: \`Local LLM / Ollama\`
-• Status: ${localClean ? '🟢 Active (' + LOCAL_LLM_URL + ')' : '⚪ Standby'}
+2️⃣ **Fallback Engine (ONLY when Gemini fails):**
+• OpenRouter: ${openRouterClean ? '🟢 Ready' : '⚪ Standby'} — \`meta-llama/llama-3.3-70b-instruct\`
+• Groq Cloud: ${groqClean ? '🟢 Ready' : '⚪ Standby'} — \`llama-3.3-70b-versatile\`
+• Local LLM: ${localClean ? '🟢 Active' : '⚪ Standby'}
 
 🌐 **3D Spatial Reconnaissance:**
 • Live HUD: \`${SELF_URL}/spatial\`
-• Simulation Bridge: \`http://localhost:4173\`
 
-_Smart auto-routing active: All general chat & code execution route seamlessly through OpenRouter, preserving Gemini exclusively for live Google Search and Vision._`;
+_Every message now goes through full Agent mode with Google Search + 23 tools. No more plain text chatbot shortcuts._`;
 
     await sendTelegramTextMessage(chatId, matrixText);
     return;
@@ -2680,14 +2666,13 @@ Output an Executive Briefing in clean Markdown.`;
       SELF_URL
     };
 
-    const needsSearchOrVision = isSearchOrMediaRequest(telegramHistories[chatId]);
+    // ── ALWAYS USE AGENT MODE (TOOLS + SEARCH + REASONING) ──────────────
+    // NEVER downgrade to plain text chatbot. Every single message goes
+    // through the full Gemini Agent loop with all 23 tools available.
+    // OpenRouter/Groq are ONLY used as fallback inside callGeminiAgent
+    // when Gemini itself fails — never as a shortcut that skips tools.
     let agentRes = { text: '' };
-    if (!needsSearchOrVision && (GROQ_KEY || OPENROUTER_KEY)) {
-      const textRes = await callGemini(sys, telegramHistories[chatId]);
-      agentRes = { text: textRes };
-    } else {
-      agentRes = await callGeminiAgent(sys, telegramHistories[chatId], agentCtx, callGemini);
-    }
+    agentRes = await callGeminiAgent(sys, telegramHistories[chatId], agentCtx, callGemini);
     const reply = agentRes.text;
     telegramHistories[chatId].push({ role: 'assistant', content: reply });
 
