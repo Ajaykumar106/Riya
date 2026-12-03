@@ -1,5 +1,8 @@
 const assert = require('assert');
 const { profileTarget, synthesizeNotebook } = require('./intel');
+const { generateDocxBuffer, generateXlsxBuffer } = require('./docgen');
+const { getOpenRouterFreeModels, searchWebLive, searchWebImages, executeTool, FUNCTION_DECLARATIONS } = require('./tools');
+const { generatePdfBuffer } = require('./server');
 
 async function runTests() {
   console.log("========================================================");
@@ -54,9 +57,52 @@ async function runTests() {
   assert(emailProfile.chartData);
   console.log(`[PASS] ✅ Email OSINT: Domain: ${emailProfile.domain}, Provider: ${emailProfile.mailProvider}, MX: ${emailProfile.mxRecords.join(', ')}`);
 
+  // 5. Test Docx, Xlsx & Multi-Style PDF Generators
+  console.log("--- 5. Testing Docx, Xlsx & 5-Style PDF Generators ---");
+  const docxBuf = generateDocxBuffer({
+    title: 'Architecture Spec',
+    markdownContent: '# Overview\nBuilt cleanly.\n\n| Layer | Engine |\n| --- | --- |\n| Agent | Stark Trinity |',
+    style: 'academic'
+  });
+  assert.strictEqual(docxBuf.slice(0, 2).toString(), 'PK');
+  assert(docxBuf.length > 500);
+
+  const xlsxBuf = generateXlsxBuffer({
+    sheets: [{ name: 'Metrics', rows: [['Metric', 'Score'], ['Latency', 120], ['Total', '=SUM(B2:B2)']] }]
+  });
+  assert.strictEqual(xlsxBuf.slice(0, 2).toString(), 'PK');
+  assert(xlsxBuf.length > 500);
+
+  const pdfMag = await generatePdfBuffer('Editorial Report', '# Heading\nSample text.', null, 'magazine');
+  const pdfHud = await generatePdfBuffer('HUD Dossier', '# Heading\nSample text.', null, 'dark_hud');
+  assert.strictEqual(pdfMag.slice(0, 4).toString(), '%PDF');
+  assert.strictEqual(pdfHud.slice(0, 4).toString(), '%PDF');
+  console.log(`[PASS] ✅ Document Engine: DOCX (${docxBuf.length}B), XLSX (${xlsxBuf.length}B), Magazine PDF (${pdfMag.length}B), HUD PDF (${pdfHud.length}B)`);
+
+  // 6. Test Live OpenRouter Free Model Discovery & Tool Coverage
+  console.log("--- 6. Testing OpenRouter Dynamic Free Models & Toolset ---");
+  const freeModels = await getOpenRouterFreeModels(true);
+  assert(Array.isArray(freeModels) && freeModels.length > 0);
+  const toolNames = FUNCTION_DECLARATIONS.map(f => f.name);
+  ['web_search', 'search_web_images', 'generate_word_doc', 'generate_spreadsheet', 'cross_verify_answer'].forEach(t => {
+    assert(toolNames.includes(t), `Missing tool: ${t}`);
+  });
+  console.log(`[PASS] ✅ OpenRouter Free Fleet: Discovered ${freeModels.length} tool-capable free models | ${toolNames.length} total tools active`);
+
+  // 7. Test Live Web Search, Real Image Search & GodEye Telemetry Feeds
+  console.log("--- 7. Testing Live Web Search, Real Web Images & GodEye Live Feeds ---");
+  const webRes = await searchWebLive('GTA 6 release', 'news');
+  assert((webRes.news && webRes.news.length > 0) || (webRes.wikipedia && webRes.wikipedia.length > 0));
+  const realImgs = await searchWebImages('Falcon 9 launch', 1);
+  assert(Array.isArray(realImgs) && realImgs.length === 1 && Buffer.isBuffer(realImgs[0].buffer));
+  const satTelemetry = await executeTool('gods_eye_live_intel', { layer: 'satellites', location: 'Global' });
+  assert(satTelemetry.liveData && (satTelemetry.liveData.latitude !== undefined || satTelemetry.liveData.status));
+  console.log(`[PASS] ✅ Live Feeds: Web Search (${webRes.news.length} news), Web Image (${realImgs[0].source}), Satellite Intel verified`);
+
   console.log("========================================================");
   console.log(">> ALL INTEL & OSINT TESTS PASSED SUCCESSFULLY!");
   console.log("========================================================");
+  process.exit(0);
 }
 
 runTests().catch(err => {

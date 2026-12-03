@@ -21,18 +21,18 @@ class OntologyEngine {
     this.addEntity('INFRASTRUCTURE', 'Render Cloud', { service: 'Web Service (Node.js)', region: 'Oregon, US' });
     this.addEntity('DATABASE', 'Neon PostgreSQL', { engine: 'Serverless PostgreSQL 16 + pgvector', tier: 'Cloud' });
     this.addEntity('SURVEILLANCE', 'GodEye View', { engine: 'Cesium 3D Globe + Keyhole HUD', port: 4173 });
-    this.addEntity('LLM_CORE', 'Google Gemini 3.5', { role: 'JARVIS Contextual Reasoning' });
-    this.addEntity('LLM_TACTICAL', 'Groq LPU', { role: 'FRIDAY Sub-Second Code Execution (500 tok/s)' });
-    this.addEntity('LLM_FALLBACK', 'OpenRouter Free', { role: 'DeepSeek-R1 & Llama-3.3 Universal Failover' });
+    this.addEntity('LLM_CORE', 'Google Gemini', { role: 'Stark Trinity Contextual Reasoning & Tools' });
+    this.addEntity('LLM_TACTICAL', 'Groq LPU', { role: 'Sub-Second Code Execution (500 tok/s)' });
+    this.addEntity('LLM_FALLBACK', 'OpenRouter Free Fleet', { role: 'Nemotron, Gemma 4 & Multi-Model Free Failover' });
 
     // Seed core relationships
     this.addLink('Ajay Kumar AJ', 'Riya Core', 'FOUNDED_AND_ARCHITECTED', 1.0);
     this.addLink('Riya Core', 'Render Cloud', 'HOSTED_ON', 1.0);
     this.addLink('Riya Core', 'Neon PostgreSQL', 'PERSISTS_MEMORY_TO', 1.0);
     this.addLink('Riya Core', 'GodEye View', 'SYNCHRONIZES_TELEMETRY', 1.0);
-    this.addLink('Riya Core', 'Google Gemini 3.5', 'PRIMARY_REASONING_DISPATCH', 1.0);
+    this.addLink('Riya Core', 'Google Gemini', 'PRIMARY_REASONING_DISPATCH', 1.0);
     this.addLink('Riya Core', 'Groq LPU', 'TACTICAL_FAILOVER_DISPATCH', 1.0);
-    this.addLink('Riya Core', 'OpenRouter Free', 'RESERVE_FAILOVER_DISPATCH', 1.0);
+    this.addLink('Riya Core', 'OpenRouter Free Fleet', 'RESERVE_FAILOVER_DISPATCH', 1.0);
   }
 
   addEntity(type, name, properties = {}) {

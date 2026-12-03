@@ -2,9 +2,9 @@
  * 👁️ GODEYE SURVEILLANCE & PROACTIVE SYSTEM MONITORING ENGINE
  * 
  * Part of Project Stark Trinity:
- * - J.A.R.V.I.S. : Contextual Awareness & Model Orchestration
- * - F.R.I.D.A.Y. : High-Speed Execution & Autonomous Code/GitHub Hands
- * - E.D.I.T.H.   : Global Surveillance, Data Harvesting & GodEye Watchdog
+ * - Neural Core  : Contextual Awareness & Model Orchestration
+ * - Execution    : High-Speed Sandbox & Autonomous Code/GitHub Hands
+ * - Telemetry    : Global Surveillance, Spatial Intelligence & Watchdog
  * 
  * Autonomous features:
  * 1. Process Telemetry (Uptime, Memory RSS/Heap, Event Loop Lag)
@@ -185,8 +185,8 @@ class GodEyeEngine {
     const hudText = `👁️ **GODEYE SURVEILLANCE & SYSTEM TELEMETRY**
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 ${statusEmoji} **Status:** \`${systemState}\`
-🛡️ **Architecture:** \`Project Stark Trinity (JARVIS • FRIDAY • EDITH)\`
-⚡ **Active Model Core:** \`${extra.model || 'gemini-3.1-flash-lite'}\` (Latency: ~1.1s)
+🛡️ **Architecture:** \`Project Stark Trinity (Autonomous Kernel)\`
+⚡ **Active Model Core:** \`${extra.model || 'gemini-4-hydrogen'}\` (Latency: ~1.1s)
 💾 **Neon Vector Memory:** ${dbHealthLabel}
 📊 **Memory Usage:** \`${rssMb} MB RSS\` (Heap: ${heapUsedMb} / ${heapTotalMb} MB)
 ⏱️ **Process Uptime:** \`${uptimeStr}\`

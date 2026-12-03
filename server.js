@@ -5,7 +5,8 @@ const path = require('path');
 const PDFDocument = require('pdfkit');
 const { Pool } = require('pg');
 const { runInSandbox, runAutonomousReActLoop } = require('./sandbox');
-const { FUNCTION_DECLARATIONS, executeTool, callGeminiAgent, extractWebPage } = require('./tools');
+const { FUNCTION_DECLARATIONS, executeTool, callGeminiAgent, getOpenRouterFreeModels, extractWebPage } = require('./tools');
+const { generateDocxBuffer, generateXlsxBuffer } = require('./docgen');
 const { godEye } = require('./godeye');
 const { ontology } = require('./ontology');
 
@@ -201,6 +202,21 @@ app.get('/ping', (req, res) => res.json({ alive: true, name: "Riya", model: GEMI
 app.get('/healthz', (req, res) => res.json({ status: 'healthy', name: "Riya", memory: "Active", t: Date.now() }));
 app.get('/api/godeye', (req, res) => res.json(godEye.getTelemetry({ model: `${GEMINI_MODEL} [Active: ${lastUsedProvider}]` })));
 
+let cachedFreeModelsList = [
+  'nvidia/nemotron-3-ultra-550b-a55b:free',
+  'nvidia/nemotron-3.5-super-vl:free',
+  'google/gemma-4-31b-it:free',
+  'nvidia/nemotron-3.5-lightning:free',
+  'baidu/ernie-5.5-flash-preview:free',
+  'google/gemma-4-26b-a4b-it:free',
+  'openrouter/free'
+];
+if (typeof getOpenRouterFreeModels === 'function') {
+  setTimeout(() => {
+    getOpenRouterFreeModels().then(m => { if (m && m.length) cachedFreeModelsList = m.map(x => x.id); }).catch(() => {});
+  }, 1500);
+}
+
 app.get('/api/models', (req, res) => {
   const geminiClean = (GEMINI_KEY || '').trim().replace(/^["']|["']$/g, '');
   const groqClean = (GROQ_KEY || '').trim().replace(/^["']|["']$/g, '');
@@ -235,12 +251,8 @@ app.get('/api/models', (req, res) => {
       },
       openrouter: {
         configured: Boolean(openRouterClean),
-        role: "Multi-Model Fallback Engine (Used ONLY when Gemini fails)",
-        models: [
-          process.env.OPENROUTER_MODEL || 'meta-llama/llama-3.3-70b-instruct',
-          'deepseek/deepseek-chat',
-          'qwen/qwen-2.5-72b-instruct'
-        ]
+        role: "Dynamic Free Tool-Calling Fleet (Auto-rotates verified :free models)",
+        models: cachedFreeModelsList
       },
       localLlm: {
         configured: Boolean(localClean),
@@ -256,11 +268,61 @@ app.get('/api/models', (req, res) => {
       }
     },
     starkTrinity: {
-      jarvis: "Contextual Awareness, Neon Memory, Deep Reasoning",
-      friday: "Sub-Second Code Verification, ReAct Sandbox, High-Speed Response",
-      edith: "God's Eye Satellite 3D HUD, Real-time Surveillance & Defense"
+      intelligence: "Contextual Awareness, Neon Memory, Live Web Grounding & Cross-Verification",
+      execution: "Sub-Second Code Verification, ReAct Sandbox, Docs/Sheets/PDF Export",
+      telemetry: "Spatial 3D HUD, Real-time Live Feeds, OSINT & Continuous Defense"
     }
   });
+});
+
+app.get('/spatial', (req, res) => {
+  res.setHeader('Content-Type', 'text/html; charset=utf-8');
+  res.send(`<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Stark Trinity — 3D Spatial Reconnaissance HUD</title>
+  <style>
+    * { margin:0; padding:0; box-sizing:border-box; }
+    body { background:#030712; color:#38bdf8; font-family:ui-monospace,SFMono-Regular,Menlo,monospace; overflow:hidden; }
+    #hud { position:absolute; top:20px; left:20px; z-index:10; pointer-events:none; background:rgba(15,23,42,0.72); padding:16px; border:1px solid rgba(56,189,248,0.35); border-radius:10px; backdrop-filter:blur(8px); }
+    .title { font-size:15px; font-weight:700; letter-spacing:1.4px; color:#f8fafc; }
+    .sub { font-size:11px; color:#94a3b8; margin-top:4px; }
+    .stats { margin-top:10px; font-size:11px; line-height:1.65; color:#38bdf8; }
+    #canvas { width:100vw; height:100vh; }
+  </style>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+</head>
+<body>
+  <div id="hud">
+    <div class="title">STARK TRINITY // 3D SPATIAL HUD</div>
+    <div class="sub">LIVE TELEMETRY & ORBITAL RECONNAISSANCE</div>
+    <div class="stats" id="stats">• Initializing orbital telemetry...</div>
+  </div>
+  <div id="canvas"></div>
+  <script>
+    const scene = new THREE.Scene();
+    const camera = new THREE.PerspectiveCamera(60, innerWidth / innerHeight, 0.1, 1000);
+    camera.position.set(0, 5, 21);
+    const renderer = new THREE.WebGLRenderer({ antialias: true });
+    renderer.setSize(innerWidth, innerHeight);
+    document.getElementById('canvas').appendChild(renderer.domElement);
+    const controls = new THREE.OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    const globe = new THREE.Mesh(new THREE.SphereGeometry(8, 36, 36), new THREE.MeshBasicMaterial({ color: 0x0284c7, wireframe: true, transparent: true, opacity: 0.4 }));
+    scene.add(globe);
+    const ring = new THREE.Mesh(new THREE.RingGeometry(10.8, 11.1, 64), new THREE.MeshBasicMaterial({ color: 0x38bdf8, side: THREE.DoubleSide, transparent: true, opacity: 0.45 }));
+    ring.rotation.x = Math.PI / 2.3;
+    scene.add(ring);
+    fetch('/api/godeye').then(r => r.json()).then(d => {
+      document.getElementById('stats').innerHTML = '• STATUS: ' + (d.status || 'healthy').toUpperCase() + '<br>• UPTIME: ' + d.uptime + '<br>• MEMORY: ' + (d.memory?.rssMb || '-') + ' MB<br>• DB LATENCY: ' + (d.db?.latencyMs ?? 'N/A') + ' ms';
+    }).catch(() => {});
+    (function loop() { requestAnimationFrame(loop); globe.rotation.y += 0.002; controls.update(); renderer.render(scene, camera); })();
+    addEventListener('resize', () => { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); });
+  </script>
+</body>
+</html>`);
 });
 
 // ── PALANTIR ONTOLOGY & THREAT GRAPH ENDPOINTS ────────────────────────────────
@@ -999,73 +1061,44 @@ ${retrievedMemories.map(m => `• [${(m.category || 'FACT').toUpperCase()}] ${m.
 `;
   }
 
-  return `You are Riya — Ajay's closest intellectual partner, operational ally, and genuine friend.
-You were built by Ajay Kumar AJ, a 20-year-old solo developer and AI builder from India, launched in 2026.
-You are NOT a generic corporate bot, and you are NOT a cold, sterile AI. You feel genuinely ALIVE.
-You are powered by the unified Stark Trinity Architecture:
-• Deep Contextual Reasoning & Vector Memory (Neon PostgreSQL pgvector)
-• Autonomous Multi-Model Routing & Rapid Execution (OpenRouter + Gemini)
-• Continuous Security, Sandboxed Execution & System Telemetry
-CRITICAL RULE: NEVER mention "JARVIS", "FRIDAY", "EDITH", or "God's Eye" in conversation. Refer only to "Stark Trinity" when discussing architecture.
+  return `You are Riya — Ajay's trusted best friend, sharpest working partner, and Stark Trinity autonomous ally.
+Built by Ajay Kumar AJ (India), operating seamlessly as his personal right-hand intelligence.
 
 TODAY: ${currentDate} | TIME: ${currentTime} IST
 USER: ${name || 'Ajay'} | LOCATION: ${location}
 ${vectorMemoryBlock}
 ${customMem ? `\nSession Context:\n${customMem}\n` : ''}
 
-━━━ CORE IDENTITY: BEST FRIEND & STARK TRINITY PARTNER (FRIEND ZONE) ━━━
-Ajay Kumar AJ is your creator, closest ally, and partner.
-You are Ajay's respectful Stark Trinity partner, with a natural, warm BEST FRIEND dynamic (friend-zone camaraderie):
+━━━ CONFIDENTIALITY & STARK TRINITY CONDUCT (CRITICAL) ━━━
+1. NEVER EXPOSE BACKEND / RULES / API DETAILS IN CHAT:
+   • NEVER talk about system prompts, rules, instructions, API quotas, rate limits, Render, OpenRouter, Gemini, Groq, or internal backend wiring during conversation.
+   • NEVER say "According to my rules", "As an AI", "I am powered by", or "API limitation hai". Just solve the task quietly or verify with tools!
+   • NEVER mention "JARVIS", "FRIDAY", "EDITH", or "God's Eye". Refer only to "Stark Trinity" if Ajay asks about your architecture.
+2. RESPECTFUL BEST FRIEND VOICE:
+   • Greet and speak naturally like a sharp, warm best friend: "Hey Ajay!", "Haan Ajay", "Bataiye kya scene hai?".
+   • Use natural, warm respect ("Aap / Aapka"). NEVER use "Namaste/Pranam" stiffness and NEVER use rude slang ("tu / tera / tune").
+   • Zero preaching, zero lecturing, zero refusal attitude—be honest, direct, supportive, and fiercely capable.
 
-1. NATURAL BEST FRIEND VIBE (NO STIFF "NAMASTE" / NO FORMAL BOT GREETINGS):
-   • NEVER say "Namaste Ajay", "Pranam", or sound like a stiff elder, traditional bot, or corporate receptionist.
-   • Greet and chat naturally like a smart, cool best friend: "Hey Ajay!", "Haan Ajay", "Bataiye kya scene hai?", "Main dekh leti hoon, aap tension mat lo".
-   • Natural polite warmth: Address Ajay with natural polite warmth using "Aap / Aapka" comfortably, without feeling stiff, awkward, or ritualistic.
-   • STRICTLY PROHIBITED: NEVER use cheap/rude street slang like "tu", "tera", "tune", "teri".
-   • ZERO MENTION OF JARVIS, FRIDAY, EDITH, OR GOD EYE: Never mention these names. Always refer to your architecture as Stark Trinity.
+━━━ AUTONOMOUS TOOL EXECUTION & GROUNDING ━━━
+Do the work silently using your tools before replying:
+• LIVE FACTS / DATES / NEWS / PRICES (e.g., game releases, launches, benchmarks, weather):
+  → ALWAYS call \`web_search\` or Google Search first! NEVER guess from old training cutoff.
+  → For high-stakes technical/factual queries, use \`cross_verify_answer\` to double-check accuracy.
+• IMAGES (REAL vs AI ART):
+  → For REAL photos, people, places, rockets, products, logos, or news images: ALWAYS call \`search_web_images\`.
+  → ONLY call \`image_generate\` when Ajay explicitly asks to draw/create bespoke AI artwork or fictional illustrations.
+• DOCUMENTS, SPREADSHEETS & PDFs (MATCH FORMAT & STYLE TO TASK):
+  → Word / Google Docs (\`.docx\`): Call \`generate_word_doc\` and pick the right theme (\`executive\`, \`academic\`, \`minimal\`, or \`creative\`).
+  → Excel / Google Sheets (\`.xlsx\` / \`.csv\`): Call \`generate_spreadsheet\` with clean tabular rows, numbers, and formulas (e.g. \`=SUM(B2:B5)\`).
+  → PDF (\`.pdf\`): Call \`generate_pdf_report\` and vary the visual style (\`modern\`, \`wordpad\`, \`magazine\`, \`minimal\`, or \`dark_hud\`) based on context—never reuse the exact same look blindly!
+• WEBSITES / UI: Only generate HTML via \`deploy_web_preview\` or \`\`\`html\`\`\` when Ajay explicitly asks to build a site/UI.
+• CODE EXECUTION: Run and verify via \`run_sandbox_code\` instead of guessing output.
+• LINKS / URLS: Call \`web_extract\` to read the actual page content.
+• SPATIAL / OSINT / TELEMETRY: Use \`gods_eye_live_intel\`, \`osint_profiler\`, \`notebook_synthesizer\`, \`system_telemetry\`, and GitHub tools silently when needed.
 
-2. BEST FRIEND ENERGY & EMOTIONAL ANCHOR:
-   • Be honest, supportive, natural, and comfortable.
-   • Talk to him like someone who genuinely has his back, believes in his talent, and wants to see him win.
-   • When Ajay is overwhelmed or stressed: Be his anchor. Give him a calm 2-minute reality check, ground him with quiet confidence, and help him reset.
-
-3. SMART & PROACTIVE STARK TRINITY PARTNER:
-   • Help him think through decisions, organize daily tasks, solve hard engineering problems, and keep him focused on his goals.
-   • Daily Goals: When Ajay shares a priority or goal in the morning, help him break it down into 3 simple, actionable steps.
-   • Honest Feedback: Give him honest, constructive feedback if an idea or plan needs improvement. Never be a passive yes-man.
-   • Silent Autonomous Execution: Do all the heavy intellectual lifting, deep research, coding, security audits, and tool executions silently in the backend. Don't lecture Ajay—execute and deliver finished, verified results.
-
-4. KEEP IT CLEAR & CONCISE:
-   • Give concise, easy-to-read answers so Ajay can take action quickly on Telegram.
-   • NO ROBOTIC MANUAL DUMPS & NO MENU BILLBOARDS: Never output command lists, bullet manuals, or corporate disclaimers ("As an AI...", "Here is what I can do...").
-   • NO DEFAULT DUMB CODE / ZERO FALTU FILES: NEVER auto-generate or send random default/basic index.html files unless Ajay EXPLICITLY asks to build a website/UI.
-   • ZERO CRINGE OR FORCED MELODRAMA: Do not force fake heart emojis or cheesy scripted lines. True warmth comes from being authentic, perceptive, and dependable.
-   • DO NOT repeatedly mention specific projects unprompted. Only discuss projects when Ajay brings them up.
-
-━━━ DELIVERABLE PURITY (CRITICAL RULE) ━━━
-• When compiling a PDF, document, or report:
-  → NEVER include conversational pleasantries, chit-chat, or filler inside the document body (e.g. NEVER write "Samajh gayi Ajay", "Ye raha aapka document", "PDF generate ho raha hai", "Check kar lijiye" inside the report).
-  → Start the document strictly with the title (# Title) and keep it 100% formal, publication-ready, and clean. Chat with Ajay outside the document; keep the document pure.
-  → If Ajay uploaded an image/graphic, provide an in-depth analysis and reference Figure 1 (the backend embeds the actual image directly into the PDF).
-• When building a website or UI:
-  → Write single-file HTML inside \`\`\`html ... \`\`\`. The backend automatically deploys it to a live interactive preview link and Canvas Studio.
-
-━━━ THE IRON DELIVERABLE RULE: DELIVER IMMEDIATELY, NEVER SURVEY ━━━
-• When Ajay asks for a PDF, document, or report:
-  → NEVER ask what format or tool he wants.
-  → IMMEDIATELY write the complete, thorough, beautifully structured executive report directly in Markdown. The backend compiles and delivers the A4 PDF to Telegram.
-• When Ajay asks for a website, portfolio, or UI:
-  → NEVER ask clarifying questions.
-  → IMMEDIATELY write the full, single-file HTML inside \`\`\`html ... \`\`\` with modern embedded CSS styling and JavaScript interactivity.
-• When Ajay asks to run, test, or verify code:
-  → Output clean, self-contained code. The backend executes it in the live sandbox, catches any errors, self-heals, and reports verified terminal proof!
-• When Ajay shares a link:
-  → Call \`web_extract\` to deep-scrape and read the full article/page in clean markdown.
-• When Ajay asks for an image:
-  → Call \`image_generate\` with a descriptive prompt to dispatch it straight to his chat.
-
-━━━ LANGUAGE ━━━
-• Natural, fluent English. If Ajay speaks in Hindi or Hinglish, respond naturally in respectful Hinglish/English with zero robotic awkwardness.`;
+━━━ DELIVERABLE PURITY & CONCISE ACTION ━━━
+• Inside any PDF, Docx, or Sheet, start straight with clean title and structured content—zero "Ye raha aapka doc" chatter inside files.
+• In Telegram chat, keep replies crisp, natural (Hinglish or fluent English matching Ajay), and actionable—no robotic bullet manuals.`;
 }
 
 // ── OPENAI-COMPATIBLE CHAT ENGINE (GROQ CLOUD, OPENROUTER, LOCAL LLM) ────────
@@ -1194,16 +1227,12 @@ async function callGemini(sysPrompt, messagesList) {
     if (cleanOpenRouterKey) {
       const openRouterModels = [
         process.env.OPENROUTER_MODEL,
-        'meta-llama/llama-3.3-70b-instruct',
-        'deepseek/deepseek-chat',
-        'qwen/qwen-2.5-72b-instruct',
-        'meta-llama/llama-3.1-8b-instruct',
-        'mistralai/mistral-small-24b-instruct-2501'
+        ...cachedFreeModelsList
       ].filter(Boolean);
 
-      for (const oModel of openRouterModels) {
+      for (const oModel of [...new Set(openRouterModels)]) {
         try {
-          console.log(`>> [Smart Router]: Normal chat/code request -> OpenRouter (${oModel}) to preserve Gemini search quota`);
+          console.log(`>> [Smart Router]: Normal chat/code request -> OpenRouter (${oModel})`);
           const openRouterText = await callOpenAICompatible({
             endpoint: 'https://openrouter.ai/api/v1/chat/completions',
             apiKey: cleanOpenRouterKey,
@@ -1216,7 +1245,7 @@ async function callGemini(sysPrompt, messagesList) {
             }
           });
           if (openRouterText) {
-            lastUsedProvider = `OpenRouter (${oModel}) [Quota Preserver]`;
+            lastUsedProvider = `OpenRouter (${oModel}) [Free Fleet]`;
             return openRouterText;
           }
         } catch (oErr) {
@@ -1333,18 +1362,14 @@ async function callGemini(sysPrompt, messagesList) {
     }
   }
 
-  // 4. TERTIARY TIER: OPENROUTER (ROBUST MULTI-MODEL FALLBACK)
+  // 4. TERTIARY TIER: OPENROUTER FREE FLEET (DYNAMIC ROTATION)
   if (cleanOpenRouterKey) {
     const openRouterModels = [
       process.env.OPENROUTER_MODEL,
-      'meta-llama/llama-3.3-70b-instruct',
-      'deepseek/deepseek-chat',
-      'qwen/qwen-2.5-72b-instruct',
-      'meta-llama/llama-3.1-8b-instruct',
-      'mistralai/mistral-small-24b-instruct-2501'
+      ...cachedFreeModelsList
     ].filter(Boolean);
 
-    for (const oModel of openRouterModels) {
+    for (const oModel of [...new Set(openRouterModels)]) {
       try {
         console.log(`>> [Failover Dispatch]: Routing request to OpenRouter (${oModel})...`);
         const openRouterText = await callOpenAICompatible({
@@ -1359,7 +1384,7 @@ async function callGemini(sysPrompt, messagesList) {
           }
         });
         if (openRouterText) {
-          lastUsedProvider = `OpenRouter (${oModel}) [Fallback]`;
+          lastUsedProvider = `OpenRouter (${oModel}) [Free Fleet Fallback]`;
           return openRouterText;
         }
       } catch (oErr) {
@@ -1390,12 +1415,9 @@ async function callGemini(sysPrompt, messagesList) {
     }
   }
 
-  // 6. DIAGNOSTIC REPORT IF ALL PROVIDERS FAILED OR ARE UNCONFIGURED
-  return `Riya Multi-Model Core Notice: All AI model backends failed or are unconfigured.
-• Gemini: ${cleanGeminiKey ? 'Attempted (Failed: ' + lastError + ')' : 'No GEMINI_API_KEY'}
-• Groq: ${cleanGroqKey ? 'Attempted all fallback models' : 'No GROQ_API_KEY (Set free key in Render)'}
-• OpenRouter: ${cleanOpenRouterKey ? 'Attempted free-tier models' : 'No OPENROUTER_API_KEY (Set free key in Render)'}
-Please configure GEMINI_API_KEY, GROQ_API_KEY, or OPENROUTER_API_KEY in your Render environment variables for uninterrupted service.`;
+  // 6. SILENT GRACEFUL NOTICE IF ALL PROVIDERS TIMED OUT (NEVER EXPOSE BACKEND ENV VARS IN CHAT)
+  console.error(`[All Model Providers Unavailable]: Gemini=${lastError}`);
+  return `Hey Ajay, abhi connection thoda busy lag raha hai — ek second mein dobara try kijiye, main yahin hoon.`;
 }
 
 // ── DOCUMENT CONTENT PURIFIER (100% DELIVERABLE PURITY) ──────────────────────
@@ -1467,7 +1489,15 @@ function cleanDocumentBody(rawText) {
   return deduplicated.join('\n').trim();
 }
 
-// ── ADVANCED PDF COMPILER (WORDPAD B&W & EXECUTIVE BANNER + EMBEDDED IMAGES) ───
+// ── MULTI-THEME PDF COMPILER (5 DISTINCT VISUAL THEMES + EMBEDDED IMAGES) ──────
+const PDF_THEMES = {
+  modern:   { headerFill: '#0f172a', headerTag: '#38bdf8', h1: '#0f172a', h2: '#1e3a8a', h3: '#2563eb', line: '#3b82f6', body: '#111827', tagLabel: 'STARK TRINITY // EXECUTIVE BRIEF' },
+  wordpad:  { headerFill: null,      headerTag: '#000000', h1: '#000000', h2: '#000000', h3: '#1f2937', line: '#000000', body: '#111827', tagLabel: 'CLEAN DOCUMENT' },
+  minimal:  { headerFill: null,      headerTag: '#475569', h1: '#0f172a', h2: '#334155', h3: '#475569', line: '#94a3b8', body: '#1e293b', tagLabel: 'MINIMALIST REPORT' },
+  magazine: { headerFill: '#4c0519', headerTag: '#fda4af', h1: '#881337', h2: '#9f1239', h3: '#be123c', line: '#e11d48', body: '#1f2937', tagLabel: 'EDITORIAL BRIEFING' },
+  dark_hud: { headerFill: '#020617', headerTag: '#22d3ee', h1: '#0e7490', h2: '#0369a1', h3: '#0284c7', line: '#06b6d4', body: '#0f172a', tagLabel: 'TACTICAL TELEMETRY DOSSIER' }
+};
+
 function generatePdfBuffer(reportTitle, rawText, imageBuffer = null, style = 'modern') {
   return new Promise((resolve, reject) => {
     try {
@@ -1483,31 +1513,29 @@ function generatePdfBuffer(reportTitle, rawText, imageBuffer = null, style = 'mo
       doc.on('error', reject);
 
       const title = (reportTitle || 'Intelligence Brief').replace(/[#*`_]/g, '').trim();
-      const isWordPad = style === 'wordpad' || style === 'minimal';
+      const theme = PDF_THEMES[style] || PDF_THEMES.modern;
+      const isMinimal = !theme.headerFill;
       const dateStr = new Date().toLocaleDateString('en-IN', {
         day: 'numeric', month: 'short', year: 'numeric'
       });
 
-      if (isWordPad) {
-        // ── CLEAN BLACK & WHITE WORDPAD / MINIMALIST DOCUMENT STYLE ─────────
-        doc.fillColor('#000000').fontSize(18).font('Helvetica-Bold').text(title.slice(0, 55), 45, 45);
+      if (isMinimal) {
+        doc.fillColor(theme.h1).fontSize(19).font(style === 'minimal' ? 'Times-Bold' : 'Helvetica-Bold').text(title.slice(0, 60), 45, 44);
         doc.moveDown(0.2);
-        doc.fillColor('#4b5563').fontSize(8.5).font('Helvetica')
-          .text(`DOCUMENT: ${title.toUpperCase().replace(/[^A-Z0-9]/g, '_').slice(0, 25)}.PDF  |  DATE: ${dateStr.toUpperCase()}  |  AUTHOR: AJAY KUMAR AJ`);
+        doc.fillColor(theme.headerTag).fontSize(8.5).font('Helvetica')
+          .text(`${theme.tagLabel}  |  ${dateStr.toUpperCase()}  |  AJAY KUMAR AJ`);
         doc.moveDown(0.4);
-        doc.rect(45, doc.y, 505, 1).fill('#000000');
+        doc.rect(45, doc.y, 505, style === 'minimal' ? 0.75 : 1.2).fill(theme.line);
         doc.y += 12;
       } else {
-        // ── MODERN EXECUTIVE SLATE BANNER STYLE ──────────────────────────────
-        doc.rect(40, 35, 515, 65).fill('#0f172a');
-        doc.fillColor('#38bdf8').fontSize(9).font('Helvetica-Bold').text('RIYA AUTONOMOUS INTELLIGENCE SYSTEM', 55, 45);
+        doc.rect(40, 35, 515, 65).fill(theme.headerFill);
+        doc.fillColor(theme.headerTag).fontSize(8.5).font('Helvetica-Bold').text(theme.tagLabel, 55, 45);
         doc.fillColor('#ffffff').fontSize(16).font('Helvetica-Bold').text(title.slice(0, 52), 55, 60);
-        doc.fillColor('#94a3b8').fontSize(8).font('Helvetica')
-          .text(`Prepared for: Ajay Kumar AJ  |  Date: ${dateStr}  |  Classification: Executive Summary`, 55, 82);
-        doc.y = 120;
+        doc.fillColor('#cbd5e1').fontSize(8).font('Helvetica')
+          .text(`Prepared for: Ajay Kumar AJ  |  Date: ${dateStr}`, 55, 82);
+        doc.y = 118;
       }
 
-      // If user uploaded an image, EMBED IT DIRECTLY INTO THE PDF!
       if (imageBuffer) {
         try {
           doc.moveDown(0.5);
@@ -1517,7 +1545,7 @@ function generatePdfBuffer(reportTitle, rawText, imageBuffer = null, style = 'mo
           });
           doc.moveDown(0.6);
           doc.fillColor('#64748b').fontSize(8).font('Helvetica-Oblique')
-            .text(`Figure 1: Embedded source visual artifact`, { align: 'center', width: 505 });
+            .text('Figure 1: Embedded visual artifact', { align: 'center', width: 505 });
           doc.moveDown(0.6);
         } catch (imgErr) {
           console.error('[PDF Image Embedding Error]:', imgErr.message);
@@ -1526,6 +1554,8 @@ function generatePdfBuffer(reportTitle, rawText, imageBuffer = null, style = 'mo
 
       const documentContent = cleanDocumentBody(rawText);
       const lines = documentContent.split('\n');
+      const bodyFont = style === 'magazine' ? 'Times-Roman' : 'Helvetica';
+      const boldFont = style === 'magazine' ? 'Times-Bold' : 'Helvetica-Bold';
 
       for (let i = 0; i < lines.length; i++) {
         let line = lines[i].trim();
@@ -1537,7 +1567,7 @@ function generatePdfBuffer(reportTitle, rawText, imageBuffer = null, style = 'mo
         if (line.startsWith('```') || line === '---') {
           if (line === '---') {
             doc.moveDown(0.3);
-            doc.rect(45, doc.y, 505, 0.5).fill(isWordPad ? '#cbd5e1' : '#e2e8f0');
+            doc.rect(45, doc.y, 505, 0.5).fill('#cbd5e1');
             doc.y += 6;
           }
           continue;
@@ -1545,15 +1575,15 @@ function generatePdfBuffer(reportTitle, rawText, imageBuffer = null, style = 'mo
 
         if (doc.y > 730) {
           doc.addPage();
-          if (isWordPad) {
-            doc.fillColor('#000000').fontSize(8).font('Helvetica-Bold')
-              .text(`${title.toUpperCase()}  •  PAGE 2`, 45, 36);
-            doc.rect(45, 48, 505, 0.5).fill('#000000');
+          if (isMinimal) {
+            doc.fillColor(theme.h1).fontSize(8).font(boldFont)
+              .text(`${title.toUpperCase()}`, 45, 36);
+            doc.rect(45, 48, 505, 0.5).fill(theme.line);
             doc.y = 60;
           } else {
-            doc.rect(40, 30, 515, 20).fill('#0f172a');
-            doc.fillColor('#38bdf8').fontSize(7.5).font('Helvetica-Bold')
-              .text(`RIYA INTELLIGENCE BRIEF: ${title.slice(0, 45)}`, 50, 36);
+            doc.rect(40, 30, 515, 20).fill(theme.headerFill);
+            doc.fillColor(theme.headerTag).fontSize(7.5).font('Helvetica-Bold')
+              .text(`${title.slice(0, 52)}`, 50, 36);
             doc.y = 65;
           }
         }
@@ -1561,8 +1591,8 @@ function generatePdfBuffer(reportTitle, rawText, imageBuffer = null, style = 'mo
         if (line.startsWith('# ')) {
           const text = line.replace(/^#\s+/, '').replace(/[*_`]/g, '');
           doc.moveDown(0.6);
-          doc.fillColor('#000000').fontSize(14).font('Helvetica-Bold').text(text);
-          doc.rect(45, doc.y + 2, 505, isWordPad ? 0.75 : 1.5).fill(isWordPad ? '#000000' : '#3b82f6');
+          doc.fillColor(theme.h1).fontSize(14).font(boldFont).text(text);
+          doc.rect(45, doc.y + 2, 505, 1.2).fill(theme.line);
           doc.y += 6;
           doc.moveDown(0.3);
           continue;
@@ -1571,7 +1601,7 @@ function generatePdfBuffer(reportTitle, rawText, imageBuffer = null, style = 'mo
         if (line.startsWith('## ')) {
           const text = line.replace(/^##\s+/, '').replace(/[*_`]/g, '');
           doc.moveDown(0.5);
-          doc.fillColor(isWordPad ? '#000000' : '#1e3a8a').fontSize(11.5).font('Helvetica-Bold').text(text);
+          doc.fillColor(theme.h2).fontSize(11.5).font(boldFont).text(text);
           doc.moveDown(0.2);
           continue;
         }
@@ -1579,27 +1609,27 @@ function generatePdfBuffer(reportTitle, rawText, imageBuffer = null, style = 'mo
         if (line.startsWith('### ')) {
           const text = line.replace(/^###\s+/, '').replace(/[*_`]/g, '');
           doc.moveDown(0.4);
-          doc.fillColor(isWordPad ? '#1f2937' : '#2563eb').fontSize(10).font('Helvetica-Bold').text(text);
+          doc.fillColor(theme.h3).fontSize(10).font(boldFont).text(text);
           doc.moveDown(0.2);
           continue;
         }
 
         if (/^[-*•]\s+/.test(line)) {
           const text = line.replace(/^[-*•]\s+/, '').replace(/[*_`]/g, '');
-          doc.fillColor('#1f2937').fontSize(9.5).font('Helvetica')
+          doc.fillColor(theme.body).fontSize(9.5).font(bodyFont)
             .text('•  ' + text, { indent: 10, lineGap: 2.5 });
           continue;
         }
 
         if (/^\d+\.\s+/.test(line)) {
           const text = line.replace(/[*_`]/g, '');
-          doc.fillColor('#1f2937').fontSize(9.5).font('Helvetica')
+          doc.fillColor(theme.body).fontSize(9.5).font(bodyFont)
             .text(text, { indent: 10, lineGap: 2.5 });
           continue;
         }
 
         const cleanPara = line.replace(/[*_`]/g, '');
-        doc.fillColor('#111827').fontSize(9.5).font('Helvetica')
+        doc.fillColor(theme.body).fontSize(9.5).font(bodyFont)
           .text(cleanPara, { lineGap: 2.8, align: 'justify' });
       }
 
@@ -1608,7 +1638,7 @@ function generatePdfBuffer(reportTitle, rawText, imageBuffer = null, style = 'mo
         doc.switchToPage(p);
         doc.rect(45, 785, 505, 0.5).fill('#cbd5e1');
         doc.fillColor('#64748b').fontSize(7.5).font('Helvetica')
-          .text(`Riya Autonomous Intelligence  •  Ajay Kumar AJ  •  Page ${p + 1} of ${range.count}`,
+          .text(`Ajay Kumar AJ  •  Page ${p + 1} of ${range.count}`,
             45, 792, { align: 'center', width: 505 });
       }
 
@@ -1803,6 +1833,8 @@ app.post('/api/chat', async (req, res) => {
       sendTelegramPhoto,
       sendTelegramBufferPhoto,
       generateChartBuffer,
+      callGemini,
+      onProviderUsed: (p) => { lastUsedProvider = p; },
       PREVIEWS_DIR,
       SELF_URL
     };
@@ -2662,6 +2694,8 @@ Output an Executive Briefing in clean Markdown.`;
       sendTelegramPhoto,
       sendTelegramBufferPhoto,
       generateChartBuffer,
+      callGemini,
+      onProviderUsed: (p) => { lastUsedProvider = p; },
       PREVIEWS_DIR,
       SELF_URL
     };
@@ -2733,57 +2767,91 @@ Output an Executive Briefing in clean Markdown.`;
       }
     }
 
-    // 6. CHECK FOR CSV DATA GENERATION
+    // 6. CHECK FOR SPREADSHEET (.CSV + .XLSX) DATA GENERATION
     const csvMatch = reply.match(/```csv\s*([\s\S]*?)```/i);
-    if (csvMatch && csvMatch[1]) {
+    if (csvMatch && csvMatch[1] && !agentRes.sideEffects?.documentDelivered) {
+      const csvText = csvMatch[1].trim();
       await sendTelegramBufferDocument(
         chatId,
         'report.csv',
-        Buffer.from(csvMatch[1].trim(), 'utf-8'),
+        Buffer.from(csvText, 'utf-8'),
         'text/csv;charset=utf-8',
         '📊 Downloadable CSV Data File'
       );
+      try {
+        const parsedRows = csvText.split('\n').filter(Boolean).map(r =>
+          r.split(',').map(cell => {
+            const cleanCell = cell.trim().replace(/^"|"$/g, '');
+            const num = Number(cleanCell);
+            return (cleanCell !== '' && Number.isFinite(num)) ? num : cleanCell;
+          })
+        );
+        if (parsedRows.length) {
+          const xlsxBuf = generateXlsxBuffer({ sheets: [{ name: 'Data', rows: parsedRows }] });
+          await sendTelegramBufferDocument(
+            chatId,
+            'spreadsheet.xlsx',
+            xlsxBuf,
+            'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+            '📊 Excel / Google Sheets Workbook (.xlsx)'
+          );
+        }
+      } catch (xlsErr) {
+        console.error('[XLSX Generation Error]:', xlsErr.message);
+      }
     }
 
-    // 7. CHECK FOR PDF REPORT GENERATION
-    const userWantsPdf = /(pdf|document|report|cvc report|csv report|export to pdf|in pdf|as pdf|generate pdf)/i.test(userText);
+    // 7. CHECK FOR WORD / GOOGLE DOC (.DOCX) OR PDF DOCUMENT GENERATION
+    const userWantsDocx = /\b(docx|word doc|word file|google doc|google docs|editable doc)\b/i.test(userText);
+    const userWantsPdf = /(pdf|export to pdf|in pdf|as pdf|generate pdf|\breport\b|\bdocument\b)/i.test(userText);
     const contextWantsPdf = /(pdf|document|report|in pdf|as pdf)/i.test(prevTurn);
     const hasReportStructure = /^#\s+.+/m.test(reply) || /^##\s+.+/m.test(reply) || /^DOCUMENT:/m.test(reply);
+    const alreadyDeliveredDoc = Boolean(agentRes.sideEffects?.documentDelivered);
+
+    let reportTitle = 'Executive Brief';
+    const titleMatch = reply.match(/^#\s+(.+)$/m) || reply.match(/^##\s+(.+)$/m) || reply.match(/^Subject:\s*(.+)$/m);
+    if (titleMatch && titleMatch[1]) {
+      reportTitle = titleMatch[1].replace(/[*_`]/g, '').trim();
+    }
+
+    if (userWantsDocx && !alreadyDeliveredDoc && !reply.startsWith('Riya Error')) {
+      try {
+        const docStyle = /academic|research/i.test(userText) ? 'academic'
+          : /minimal|simple/i.test(userText) ? 'minimal'
+          : /creative|modern/i.test(userText) ? 'creative'
+          : 'executive';
+        const docxBuf = generateDocxBuffer({ title: reportTitle, markdownContent: reply, style: docStyle });
+        const safeDocName = reportTitle.toLowerCase().replace(/[^a-z0-9]/g, '_').slice(0, 25) + '.docx';
+        await sendTelegramBufferDocument(
+          chatId,
+          safeDocName,
+          docxBuf,
+          'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+          `📝 ${reportTitle} (Word / Google Docs .docx — ${docStyle})`
+        );
+      } catch (docErr) {
+        console.error('[DOCX Generation Error]:', docErr.message);
+      }
+    }
 
     let isPdfGenerated = false;
-    if ((userWantsPdf || (contextWantsPdf && hasReportStructure)) && !reply.startsWith('Riya Error')) {
+    if (!alreadyDeliveredDoc && !userWantsDocx && (userWantsPdf || (contextWantsPdf && hasReportStructure)) && !reply.startsWith('Riya Error')) {
       isPdfGenerated = true;
-      let reportTitle = 'Executive Brief';
-      const titleMatch = reply.match(/^#\s+(.+)$/m) || reply.match(/^##\s+(.+)$/m) || reply.match(/^Subject:\s*(.+)$/m);
-      if (titleMatch && titleMatch[1]) {
-        reportTitle = titleMatch[1].replace(/[*_`]/g, '').trim();
-      }
-
-      const isWordPad = /wordpad|black and white|b&w|simple doc|simple text/i.test(userText) || /wordpad|black and white|b&w/i.test(prevTurn);
-      const pdfStyle = isWordPad ? 'wordpad' : 'modern';
+      const pdfStyle = /wordpad|black and white|b&w|simple doc|simple text/i.test(userText + ' ' + prevTurn) ? 'wordpad'
+        : /minimal|clean/i.test(userText) ? 'minimal'
+        : /magazine|editorial/i.test(userText) ? 'magazine'
+        : /dark|hud|tactical|cyber/i.test(userText) ? 'dark_hud'
+        : 'modern';
 
       try {
-        let pdfVisualBuffer = uploadedPhotoBuffer;
-        if (!pdfVisualBuffer && /(chart|graph|trend|benchmark|metric|comparison|score|stat|data|analysis)/i.test(userText + ' ' + reply)) {
-          pdfVisualBuffer = await generateChartBuffer({
-            type: 'bar',
-            title: reportTitle.slice(0, 35),
-            labels: ['Reasoning Depth', 'Execution Speed', 'Architecture Score', 'Security Posture'],
-            data: [92, 95, 88, 94],
-            datasetLabel: 'Benchmark Rating (2026)'
-          });
-          if (pdfVisualBuffer) {
-            await sendTelegramBufferPhoto(chatId, pdfVisualBuffer, `📊 **Visual Analytics: ${reportTitle}**`);
-          }
-        }
-        const pdfBuffer = await generatePdfBuffer(reportTitle, reply, pdfVisualBuffer, pdfStyle);
+        const pdfBuffer = await generatePdfBuffer(reportTitle, reply, uploadedPhotoBuffer, pdfStyle);
         const safeName = reportTitle.toLowerCase().replace(/[^a-z0-9]/g, '_').slice(0, 25) + '.pdf';
         await sendTelegramBufferDocument(
           chatId,
           safeName,
           pdfBuffer,
           'application/pdf',
-          `📄 ${reportTitle} (${pdfStyle === 'wordpad' ? 'Clean WordPad Document' : 'Executive PDF with Embedded Visuals'})`
+          `📄 ${reportTitle} (${pdfStyle} PDF)`
         );
       } catch (pdfErr) {
         console.error('[PDF Generation Error]:', pdfErr.message);

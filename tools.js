@@ -2,9 +2,34 @@ const fs = require('fs');
 const path = require('path');
 const { runInSandbox } = require('./sandbox');
 const { godEye } = require('./godeye');
+const { generateDocxBuffer, generateXlsxBuffer } = require('./docgen');
 
-// ── GEMINI NATIVE FUNCTION DECLARATIONS (STARK TRINITY HERMES-CLASS TOOLKIT) ──
+// ── GEMINI NATIVE FUNCTION DECLARATIONS (STARK TRINITY TOOLKIT) ──────────────
 const FUNCTION_DECLARATIONS = [
+  {
+    name: 'web_search',
+    description: 'Search the live web and latest 2026 news/articles for up-to-date facts, release dates, documentation, prices, or current events. Always use this before answering time-sensitive or factual questions.',
+    parameters: {
+      type: 'OBJECT',
+      properties: {
+        query: { type: 'STRING', description: 'Focused search query' },
+        category: { type: 'STRING', description: 'Optional: news, general, or wiki (default: general)' }
+      },
+      required: ['query']
+    }
+  },
+  {
+    name: 'search_web_images',
+    description: 'Search and deliver REAL verified public images/photos from the web (Wikimedia Commons, Wikipedia, Google/Web). ALWAYS prefer this over image_generate for real people, places, logos, products, architecture diagrams, news events, or real-world photos.',
+    parameters: {
+      type: 'OBJECT',
+      properties: {
+        query: { type: 'STRING', description: 'Image search query (e.g. "SpaceX Starship launch photo", "India Gate New Delhi")' },
+        count: { type: 'NUMBER', description: 'Number of images to fetch (1 to 3, default 1)' }
+      },
+      required: ['query']
+    }
+  },
   {
     name: 'run_sandbox_code',
     description: 'Execute JavaScript, Python, or Shell code in an isolated execution sandbox and return stdout/stderr/exitCode. Use this whenever the user wants to run, test, compute, or verify code.',
@@ -73,11 +98,11 @@ const FUNCTION_DECLARATIONS = [
   },
   {
     name: 'image_generate',
-    description: 'Generate an AI image based on a descriptive visual prompt and deliver it directly to Telegram.',
+    description: 'Generate bespoke AI artwork or fictional illustrations ONLY when the user explicitly asks to draw, create, or imagine custom art. For real-world photos, people, logos, or factual visuals, use search_web_images instead.',
     parameters: {
       type: 'OBJECT',
       properties: {
-        prompt: { type: 'STRING', description: 'Detailed visual prompt describing the desired image' }
+        prompt: { type: 'STRING', description: 'Detailed visual prompt describing custom AI art to generate' }
       },
       required: ['prompt']
     }
@@ -130,15 +155,67 @@ const FUNCTION_DECLARATIONS = [
   },
   {
     name: 'generate_pdf_report',
-    description: 'Compile a formal A4 PDF executive report and dispatch the downloadable PDF file directly to Telegram.',
+    description: 'Compile a styled A4 PDF report and dispatch it directly to Telegram. Choose a style matching the task context instead of using the same style every time.',
     parameters: {
       type: 'OBJECT',
       properties: {
         title: { type: 'STRING', description: 'Title of the executive report' },
-        markdown_content: { type: 'STRING', description: 'Structured markdown report content with sections, headings, bullet points' },
-        style: { type: 'STRING', description: 'Style of the PDF: "wordpad" (minimal B&W) or "modern" (executive slate)' }
+        markdown_content: { type: 'STRING', description: 'Structured markdown report content with sections, headings, bullet points, or tables' },
+        style: { type: 'STRING', description: 'Visual theme: "modern" (slate banner), "wordpad" (clean B&W), "magazine" (editorial crimson/navy), "minimal" (ultra-clean typography), or "dark_hud" (high-tech cyan/slate)' },
+        image_url: { type: 'STRING', description: 'Optional real image URL (from search_web_images) to embed inside the PDF' }
       },
       required: ['title', 'markdown_content']
+    }
+  },
+  {
+    name: 'generate_word_doc',
+    description: 'Generate a real Microsoft Word / Google Docs compatible .docx document with headings, styled tables, callouts, and distinct visual themes, and deliver it to Telegram.',
+    parameters: {
+      type: 'OBJECT',
+      properties: {
+        title: { type: 'STRING', description: 'Document title' },
+        markdown_content: { type: 'STRING', description: 'Structured markdown content with headings, bullet points, quotes, and optional | tables |' },
+        style: { type: 'STRING', description: 'Theme: "executive", "academic", "minimal", or "creative"' }
+      },
+      required: ['title', 'markdown_content']
+    }
+  },
+  {
+    name: 'generate_spreadsheet',
+    description: 'Generate a real Excel / Google Sheets compatible .xlsx workbook (with formatted frozen headers, formulas, and multiple sheets) plus .csv export, and deliver it to Telegram.',
+    parameters: {
+      type: 'OBJECT',
+      properties: {
+        title: { type: 'STRING', description: 'Spreadsheet file title' },
+        sheets: {
+          type: 'ARRAY',
+          items: {
+            type: 'OBJECT',
+            properties: {
+              name: { type: 'STRING', description: 'Worksheet tab name' },
+              rows: {
+                type: 'ARRAY',
+                items: { type: 'ARRAY', items: { type: 'STRING' } },
+                description: '2D array of rows; first row is header, supports numeric values and Excel formulas like =SUM(B2:B10)'
+              }
+            }
+          },
+          description: 'Array of worksheet objects with name and 2D rows array'
+        }
+      },
+      required: ['title', 'sheets']
+    }
+  },
+  {
+    name: 'cross_verify_answer',
+    description: 'Cross-check an important answer, technical architecture, or factual claim using a second independent free OpenRouter reasoning model to guarantee accuracy.',
+    parameters: {
+      type: 'OBJECT',
+      properties: {
+        question: { type: 'STRING', description: 'Original question or problem' },
+        draft_answer: { type: 'STRING', description: 'Proposed answer to fact-check and critique' }
+      },
+      required: ['question', 'draft_answer']
     }
   },
   {
@@ -436,6 +513,319 @@ async function extractWebPage(url) {
 }
 
 /**
+ * Live Web Search Engine (Bing News RSS + Wikipedia Search + DuckDuckGo Instant API)
+ * Enables real-time 2026 factual grounding even on OpenRouter :free or Groq models.
+ */
+async function searchWebLive(query, category = 'general') {
+  const cleanQuery = (query || '').trim();
+  if (!cleanQuery) return { error: 'Query is required' };
+
+  const results = {
+    query: cleanQuery,
+    category,
+    timestamp: new Date().toISOString(),
+    news: [],
+    wikipedia: [],
+    instantSummary: ''
+  };
+
+  const headers = { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36' };
+
+  const bingTask = async () => {
+    const rssRes = await fetch(`https://www.bing.com/news/search?q=${encodeURIComponent(cleanQuery)}&format=rss`, {
+      headers,
+      signal: AbortSignal.timeout(10000)
+    });
+    if (!rssRes.ok) return;
+    const xml = await rssRes.text();
+    const itemBlocks = [...xml.matchAll(/<item>([\s\S]*?)<\/item>/g)].slice(0, 5);
+    for (const m of itemBlocks) {
+      const block = m[1];
+      const titleMatch = block.match(/<title><!\[CDATA\[(.*?)\]\]><\/title>|<title>(.*?)<\/title>/);
+      const linkMatch = block.match(/<link>(.*?)<\/link>/);
+      const pubMatch = block.match(/<pubDate>(.*?)<\/pubDate>/);
+      const descMatch = block.match(/<description><!\[CDATA\[(.*?)\]\]><\/description>|<description>(.*?)<\/description>/);
+      const rawTitle = (titleMatch?.[1] || titleMatch?.[2] || '').trim();
+      const rawDesc = (descMatch?.[1] || descMatch?.[2] || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+      let cleanLink = (linkMatch?.[1] || '').replace(/&amp;/g, '&');
+      const wrappedUrl = cleanLink.match(/[?&]url=([^&]+)/i);
+      if (wrappedUrl?.[1]) {
+        try { cleanLink = decodeURIComponent(wrappedUrl[1]); } catch (_) {}
+      }
+      if (rawTitle) {
+        results.news.push({
+          title: rawTitle,
+          snippet: rawDesc.slice(0, 240),
+          published: pubMatch?.[1] || '',
+          url: cleanLink
+        });
+      }
+    }
+  };
+
+  const wikiTask = async () => {
+    const wikiRes = await fetch(
+      `https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(cleanQuery)}&srlimit=3&format=json&origin=*`,
+      { headers: { 'User-Agent': 'Riya-StarkTrinity/3.5' }, signal: AbortSignal.timeout(10000) }
+    );
+    if (!wikiRes.ok) return;
+    const wData = await wikiRes.json();
+    results.wikipedia = (wData.query?.search || []).map(s => ({
+      title: s.title,
+      snippet: (s.snippet || '').replace(/<[^>]+>/g, '').replace(/&quot;/g, '"').replace(/&#039;/g, "'").trim(),
+      url: `https://en.wikipedia.org/wiki/${encodeURIComponent(s.title.replace(/\s+/g, '_'))}`
+    }));
+  };
+
+  const ddgTask = async () => {
+    const ddgRes = await fetch(
+      `https://api.duckduckgo.com/?q=${encodeURIComponent(cleanQuery)}&format=json&no_html=1&skip_disambig=1`,
+      { headers, signal: AbortSignal.timeout(8000) }
+    );
+    if (!ddgRes.ok) return;
+    const ddg = await ddgRes.json();
+    if (ddg.AbstractText) results.instantSummary = ddg.AbstractText;
+  };
+
+  await Promise.allSettled([bingTask(), wikiTask(), ddgTask()]);
+  return results;
+}
+
+/**
+ * Fetch and verify an image URL returns real image bytes (with SSRF check).
+ */
+async function fetchVerifiedImageBuffer(imageUrl, timeoutMs = 12000) {
+  const check = isPrivateOrInternalUrl(imageUrl);
+  if (check.blocked) return null;
+  try {
+    const res = await fetch(imageUrl, {
+      headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)' },
+      signal: AbortSignal.timeout(timeoutMs)
+    });
+    if (!res.ok) return null;
+    const ctype = (res.headers.get('content-type') || '').toLowerCase();
+    if (!ctype.startsWith('image/')) return null;
+    const buf = Buffer.from(await res.arrayBuffer());
+    return buf.length > 500 ? { buffer: buf, mimeType: ctype.split(';')[0] } : null;
+  } catch (_) {
+    return null;
+  }
+}
+
+/**
+ * Search REAL verified public images (Google Custom Search if configured, Wikipedia PageImages, Wikimedia Commons).
+ */
+async function searchWebImages(query, count = 1) {
+  const cleanQuery = (query || '').trim();
+  const limit = Math.max(1, Math.min(3, parseInt(count, 10) || 1));
+  if (!cleanQuery) return [];
+
+  const foundUrls = [];
+
+  // 1. Optional Google Custom Search API (if user configures GOOGLE_CSE_KEY + GOOGLE_CSE_CX)
+  const cseKey = (process.env.GOOGLE_CSE_KEY || '').trim();
+  const cseCx = (process.env.GOOGLE_CSE_CX || '').trim();
+  if (cseKey && cseCx) {
+    try {
+      const gUrl = `https://www.googleapis.com/customsearch/v1?q=${encodeURIComponent(cleanQuery)}&cx=${encodeURIComponent(cseCx)}&searchType=image&num=${limit}&safe=off&key=${encodeURIComponent(cseKey)}`;
+      const gRes = await fetch(gUrl, { signal: AbortSignal.timeout(7000) });
+      if (gRes.ok) {
+        const gData = await gRes.json();
+        for (const item of (gData.items || [])) {
+          if (item.link) foundUrls.push({ url: item.link, title: item.title || cleanQuery, source: 'Google Image Search' });
+        }
+      }
+    } catch (_) {}
+  }
+
+  // 2. Wikipedia PageImages (great for famous people, places, rockets, products, logos)
+  if (foundUrls.length < limit) {
+    try {
+      const wpUrl = `https://en.wikipedia.org/w/api.php?action=query&generator=search&gsrsearch=${encodeURIComponent(cleanQuery)}&gsrlimit=4&prop=pageimages&piprop=original|thumbnail&pithumbsize=1024&format=json&origin=*`;
+      const wpRes = await fetch(wpUrl, { headers: { 'User-Agent': 'Riya-StarkTrinity/3.5' }, signal: AbortSignal.timeout(7000) });
+      if (wpRes.ok) {
+        const wpData = await wpRes.json();
+        const pages = Object.values(wpData.query?.pages || {});
+        for (const p of pages) {
+          const img = p.thumbnail?.source || p.original?.source;
+          if (img && !/\.svg$/i.test(img)) {
+            foundUrls.push({ url: img, title: p.title || cleanQuery, source: 'Wikipedia' });
+          }
+        }
+      }
+    } catch (_) {}
+  }
+
+  // 3. Wikimedia Commons Search (broad real-world photographic archive)
+  if (foundUrls.length < limit) {
+    try {
+      const cmUrl = `https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrnamespace=6&gsrsearch=${encodeURIComponent(cleanQuery)}&gsrlimit=6&prop=imageinfo&iiprop=url|mime&iiurlwidth=1024&format=json&origin=*`;
+      const cmRes = await fetch(cmUrl, { headers: { 'User-Agent': 'Riya-StarkTrinity/3.5' }, signal: AbortSignal.timeout(7000) });
+      if (cmRes.ok) {
+        const cmData = await cmRes.json();
+        const pages = Object.values(cmData.query?.pages || {});
+        for (const p of pages) {
+          const info = p.imageinfo?.[0];
+          const url = info?.thumburl || info?.url;
+          const mime = (info?.mime || '').toLowerCase();
+          if (url && (mime.includes('jpeg') || mime.includes('png') || mime.includes('webp'))) {
+            foundUrls.push({ url, title: (p.title || cleanQuery).replace(/^File:/i, ''), source: 'Wikimedia Commons' });
+          }
+        }
+      }
+    } catch (_) {}
+  }
+
+  const verified = [];
+  const seen = new Set();
+  for (const item of foundUrls) {
+    if (verified.length >= limit) break;
+    if (seen.has(item.url)) continue;
+    seen.add(item.url);
+    const fetched = await fetchVerifiedImageBuffer(item.url, 9000);
+    if (fetched) {
+      verified.push({ ...item, buffer: fetched.buffer, mimeType: fetched.mimeType });
+    }
+  }
+  return verified;
+}
+
+// ── DYNAMIC OPENROUTER FREE MODEL DISCOVERY & TASK ROUTING ───────────────────
+const CURATED_FREE_TOOL_MODELS = [
+  'nvidia/nemotron-3-ultra-550b-a55b:free',
+  'nvidia/nemotron-3.5-super-vl:free',
+  'google/gemma-4-31b-it:free',
+  'nvidia/nemotron-3.5-lightning:free',
+  'baidu/ernie-5.5-flash-preview:free',
+  'google/gemma-4-26b-a4b-it:free',
+  'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free',
+  'openrouter/free'
+];
+
+let openRouterModelCache = { fetchedAt: 0, models: [] };
+
+async function getOpenRouterFreeModels(forceRefresh = false) {
+  const now = Date.now();
+  if (!forceRefresh && openRouterModelCache.models.length && now - openRouterModelCache.fetchedAt < 30 * 60 * 1000) {
+    return openRouterModelCache.models;
+  }
+  try {
+    const res = await fetch('https://openrouter.ai/api/v1/models', { signal: AbortSignal.timeout(8000) });
+    if (res.ok) {
+      const data = await res.json();
+      const live = (data.data || [])
+        .filter(m => (m.id.endsWith(':free') || m.id === 'openrouter/free') && (m.supported_parameters || []).includes('tools'))
+        .map(m => ({
+          id: m.id,
+          ctx: m.context_length || 32000,
+          modality: (m.architecture?.input_modalities || []).includes('image') ? 'vision' : 'text'
+        }));
+      if (live.length) {
+        openRouterModelCache = { fetchedAt: now, models: live };
+        return live;
+      }
+    }
+  } catch (_) {}
+  return CURATED_FREE_TOOL_MODELS.map(id => ({ id, ctx: 200000, modality: id.includes('vl') || id.includes('gemma-4') ? 'vision' : 'text' }));
+}
+
+async function selectOpenRouterModelsForTask(messagesList = []) {
+  const liveModels = await getOpenRouterFreeModels();
+  const liveIds = new Set(liveModels.map(m => m.id));
+  const hasMedia = messagesList.some(m => m.imagePart);
+  const lastText = (messagesList[messagesList.length - 1]?.content || '').toLowerCase();
+  const isComplexReasoning = /(code|debug|architect|audit|analy|research|compare|sql|algorithm|script|strategy|plan|build)/i.test(lastText);
+
+  let preferredOrder;
+  if (hasMedia) {
+    preferredOrder = [
+      'nvidia/nemotron-3.5-super-vl:free',
+      'google/gemma-4-31b-it:free',
+      'google/gemma-4-26b-a4b-it:free',
+      'openrouter/free'
+    ];
+  } else if (isComplexReasoning) {
+    preferredOrder = [
+      process.env.OPENROUTER_MODEL,
+      'nvidia/nemotron-3-ultra-550b-a55b:free',
+      'google/gemma-4-31b-it:free',
+      'baidu/ernie-5.5-flash-preview:free',
+      'nvidia/nemotron-3.5-lightning:free',
+      'openrouter/free'
+    ];
+  } else {
+    preferredOrder = [
+      process.env.OPENROUTER_MODEL,
+      'nvidia/nemotron-3.5-lightning:free',
+      'google/gemma-4-26b-a4b-it:free',
+      'nvidia/nemotron-3-ultra-550b-a55b:free',
+      'google/gemma-4-31b-it:free',
+      'openrouter/free'
+    ];
+  }
+
+  const ordered = [];
+  const seen = new Set();
+  for (const id of [...preferredOrder, ...liveModels.map(m => m.id)]) {
+    if (!id || seen.has(id)) continue;
+    if (liveIds.has(id) || id === 'openrouter/free') {
+      seen.add(id);
+      ordered.push(id);
+    }
+  }
+  return ordered.length ? ordered : CURATED_FREE_TOOL_MODELS;
+}
+
+function lowercaseSchemaTypes(schema) {
+  if (!schema || typeof schema !== 'object') return schema;
+  const copy = Array.isArray(schema) ? [] : {};
+  for (const [k, v] of Object.entries(schema)) {
+    if (k === 'type' && typeof v === 'string') {
+      copy[k] = v.toLowerCase();
+    } else if (v && typeof v === 'object') {
+      copy[k] = lowercaseSchemaTypes(v);
+    } else {
+      copy[k] = v;
+    }
+  }
+  return copy;
+}
+
+function toOpenAITools(declarations = FUNCTION_DECLARATIONS) {
+  return declarations.map(fn => ({
+    type: 'function',
+    function: {
+      name: fn.name,
+      description: fn.description,
+      parameters: lowercaseSchemaTypes(fn.parameters || { type: 'object', properties: {} })
+    }
+  }));
+}
+
+function trackToolSideEffects(name, toolOutput, toolSideEffects) {
+  if (!toolOutput) return;
+  if (name === 'deploy_web_preview' && toolOutput.live_url) {
+    toolSideEffects.previewUrl = toolOutput.live_url;
+  }
+  if ((name === 'image_generate' || name === 'search_web_images') && toolOutput.image_url) {
+    toolSideEffects.imageUrl = toolOutput.image_url;
+  }
+  if (name === 'generate_pdf_report' || name === 'generate_word_doc' || name === 'generate_spreadsheet') {
+    if (toolOutput.sentToTelegram) toolSideEffects.documentDelivered = true;
+  }
+  if (name === 'run_sandbox_code') {
+    toolSideEffects.sandboxOutput = toolOutput;
+  }
+  if (name === 'render_3d_spatial_view' && toolOutput.live_url) {
+    toolSideEffects.previewUrl = toolOutput.live_url;
+    toolSideEffects.spatial3d = toolOutput;
+  }
+  if (name === 'system_telemetry') {
+    toolSideEffects.telemetry = toolOutput;
+  }
+}
+
+/**
  * Execute any requested tool and return a JSON result.
  */
 async function executeTool(toolName, toolArgs, context = {}) {
@@ -447,6 +837,7 @@ async function executeTool(toolName, toolArgs, context = {}) {
     generatePdfBuffer,
     sendTelegramBufferDocument,
     sendTelegramPhoto,
+    sendTelegramBufferPhoto,
     PREVIEWS_DIR,
     SELF_URL
   } = context;
@@ -455,6 +846,35 @@ async function executeTool(toolName, toolArgs, context = {}) {
 
   try {
     switch (toolName) {
+      case 'web_search': {
+        return await searchWebLive(toolArgs.query, toolArgs.category || 'general');
+      }
+
+      case 'search_web_images': {
+        const query = (toolArgs.query || '').trim();
+        const count = toolArgs.count || 1;
+        const images = await searchWebImages(query, count);
+        if (!images.length) {
+          return { success: false, message: `No verified public web image found for "${query}". Try a broader query or use image_generate only if custom illustration is appropriate.` };
+        }
+        for (const img of images) {
+          if (chatId) {
+            if (sendTelegramBufferPhoto) {
+              await sendTelegramBufferPhoto(chatId, img.buffer, `🖼️ ${img.title} (${img.source})`);
+            } else if (sendTelegramPhoto) {
+              await sendTelegramPhoto(chatId, img.url, `🖼️ ${img.title} (${img.source})`);
+            }
+          }
+        }
+        return {
+          success: true,
+          count: images.length,
+          image_url: images[0].url,
+          images: images.map(i => ({ url: i.url, title: i.title, source: i.source })),
+          delivered_to_telegram: !!chatId
+        };
+      }
+
       case 'system_telemetry': {
         return godEye.getTelemetry();
       }
@@ -518,13 +938,20 @@ async function executeTool(toolName, toolArgs, context = {}) {
       }
 
       case 'image_generate': {
-        const prompt = (toolArgs.prompt || 'Cyberpunk digital art').trim();
+        const prompt = (toolArgs.prompt || 'Digital illustration').trim();
         const encoded = encodeURIComponent(prompt);
         const imageUrl = `https://image.pollinations.ai/prompt/${encoded}?width=1024&height=1024&nologo=true`;
-        if (sendTelegramPhoto && chatId) {
-          await sendTelegramPhoto(chatId, imageUrl, `🎨 Generated: ${prompt.slice(0, 200)}`);
+        const verifiedImg = await fetchVerifiedImageBuffer(imageUrl, 20000);
+        if (verifiedImg && chatId) {
+          if (sendTelegramBufferPhoto) {
+            await sendTelegramBufferPhoto(chatId, verifiedImg.buffer, `🎨 AI Visual: ${prompt.slice(0, 180)}`);
+          } else if (sendTelegramPhoto) {
+            await sendTelegramPhoto(chatId, imageUrl, `🎨 AI Visual: ${prompt.slice(0, 180)}`);
+          }
+        } else if (sendTelegramPhoto && chatId) {
+          await sendTelegramPhoto(chatId, imageUrl, `🎨 AI Visual: ${prompt.slice(0, 180)}`);
         }
-        return { success: true, image_url: imageUrl, prompt, delivered_to_telegram: !!chatId };
+        return { success: true, image_url: imageUrl, prompt, verified_bytes: verifiedImg?.buffer?.length || 0, delivered_to_telegram: !!chatId };
       }
 
       case 'generate_data_chart': {
@@ -601,14 +1028,99 @@ async function executeTool(toolName, toolArgs, context = {}) {
       case 'generate_pdf_report': {
         const title = toolArgs.title || 'Executive Intelligence Report';
         const content = toolArgs.markdown_content || '';
-        const style = toolArgs.style === 'wordpad' ? 'wordpad' : 'modern';
-        if (generatePdfBuffer && sendTelegramBufferDocument && chatId) {
-          const pdfBuf = await generatePdfBuffer(title, content, null, style);
-          const safeName = title.toLowerCase().replace(/[^a-z0-9]/g, '_').slice(0, 25) + '.pdf';
-          await sendTelegramBufferDocument(chatId, safeName, pdfBuf, 'application/pdf', `📄 ${title} (${style === 'wordpad' ? 'Clean WordPad Document' : 'Executive PDF'})`);
-          return { success: true, filename: safeName, bytes: pdfBuf.length, sentToTelegram: true };
+        const allowedStyles = ['modern', 'wordpad', 'magazine', 'minimal', 'dark_hud'];
+        const style = allowedStyles.includes(toolArgs.style) ? toolArgs.style : 'modern';
+        let embedBuffer = null;
+        if (toolArgs.image_url) {
+          const fetched = await fetchVerifiedImageBuffer(toolArgs.image_url, 10000);
+          if (fetched) embedBuffer = fetched.buffer;
         }
-        return { success: true, note: 'PDF generation prepared.' };
+        if (generatePdfBuffer && sendTelegramBufferDocument && chatId) {
+          const pdfBuf = await generatePdfBuffer(title, content, embedBuffer, style);
+          const safeName = title.toLowerCase().replace(/[^a-z0-9]/g, '_').slice(0, 25) + '.pdf';
+          await sendTelegramBufferDocument(chatId, safeName, pdfBuf, 'application/pdf', `📄 ${title} (${style} PDF)`);
+          return { success: true, filename: safeName, style, bytes: pdfBuf.length, sentToTelegram: true };
+        }
+        return { success: true, style, note: 'PDF generation prepared.' };
+      }
+
+      case 'generate_word_doc': {
+        const title = toolArgs.title || 'Document';
+        const content = toolArgs.markdown_content || '';
+        const allowedStyles = ['executive', 'academic', 'minimal', 'creative'];
+        const style = allowedStyles.includes(toolArgs.style) ? toolArgs.style : 'executive';
+        const docxBuf = generateDocxBuffer({ title, markdownContent: content, style });
+        const safeName = title.toLowerCase().replace(/[^a-z0-9]/g, '_').slice(0, 25) + '.docx';
+        if (sendTelegramBufferDocument && chatId) {
+          await sendTelegramBufferDocument(
+            chatId,
+            safeName,
+            docxBuf,
+            'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+            `📝 ${title} (Word / Google Docs .docx — ${style})`
+          );
+        }
+        return { success: true, filename: safeName, style, bytes: docxBuf.length, sentToTelegram: !!chatId };
+      }
+
+      case 'generate_spreadsheet': {
+        const title = toolArgs.title || 'Spreadsheet';
+        const sheets = Array.isArray(toolArgs.sheets) && toolArgs.sheets.length
+          ? toolArgs.sheets
+          : [{ name: 'Data', rows: [['Info'], [title]] }];
+        const xlsxBuf = generateXlsxBuffer({ sheets });
+        const safeName = title.toLowerCase().replace(/[^a-z0-9]/g, '_').slice(0, 25) + '.xlsx';
+        if (sendTelegramBufferDocument && chatId) {
+          await sendTelegramBufferDocument(
+            chatId,
+            safeName,
+            xlsxBuf,
+            'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+            `📊 ${title} (Excel / Google Sheets .xlsx — ${sheets.length} sheet(s))`
+          );
+        }
+        return { success: true, filename: safeName, sheets: sheets.length, bytes: xlsxBuf.length, sentToTelegram: !!chatId };
+      }
+
+      case 'cross_verify_answer': {
+        const openRouterKey = (process.env.OPENROUTER_API_KEY || '').trim().replace(/^["']|["']$/g, '');
+        if (!openRouterKey) {
+          return { verified: false, note: 'Secondary verification skipped; rely on web_search sources.' };
+        }
+        const question = toolArgs.question || '';
+        const draft = toolArgs.draft_answer || '';
+        const models = ['nvidia/nemotron-3-ultra-550b-a55b:free', 'google/gemma-4-31b-it:free', 'openrouter/free'];
+        for (const model of models) {
+          try {
+            const res = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                'Authorization': `Bearer ${openRouterKey}`,
+                'HTTP-Referer': 'https://riya.ai',
+                'X-Title': 'Riya Stark Trinity Verifier'
+              },
+              body: JSON.stringify({
+                model,
+                messages: [
+                  { role: 'system', content: 'You are an independent factual & technical verifier. Point out any errors, missing edge cases, or outdated assumptions concisely.' },
+                  { role: 'user', content: `Question: ${question}\n\nDraft Answer:\n${draft}\n\nVerify accuracy concisely:` }
+                ],
+                max_tokens: 800,
+                temperature: 0.2
+              }),
+              signal: AbortSignal.timeout(15000)
+            });
+            if (res.ok) {
+              const d = await res.json();
+              const review = d?.choices?.[0]?.message?.content;
+              if (review) {
+                return { verified: true, reviewer_model: model, verification_notes: review.trim() };
+              }
+            }
+          } catch (_) {}
+        }
+        return { verified: false, note: 'All secondary verifier models timed out.' };
       }
 
       case 'deploy_web_preview': {
@@ -770,7 +1282,7 @@ async function executeTool(toolName, toolArgs, context = {}) {
         const title = toolArgs.title || 'Autonomous Optimization via Riya AI';
         const head = toolArgs.head || '';
         const base = toolArgs.base || 'main';
-        const body = toolArgs.body || 'Autonomous Pull Request created by Riya FRIDAY Engine.';
+        const body = toolArgs.body || 'Autonomous Pull Request created by Riya Stark Trinity Engine.';
 
         const token = process.env.GITHUB_TOKEN || '';
         if (!token) {
@@ -956,17 +1468,18 @@ async function executeTool(toolName, toolArgs, context = {}) {
       }
 
       case 'gods_eye_live_intel': {
-        const layer = toolArgs.layer || 'flights';
+        const layer = (toolArgs.layer || 'flights').toLowerCase();
         const location = toolArgs.location || 'Global';
         let liveData = null;
 
+        // 1. Check local spatial bridge first if running
         try {
           if (layer === 'flights') {
-            const r = await fetch(`http://localhost:4173/api/opensky/states/all`);
-            if (r.ok) {
-              const d = await r.json();
+            const localRes = await fetch('http://localhost:4173/api/opensky/states/all', { signal: AbortSignal.timeout(2000) });
+            if (localRes.ok) {
+              const d = await localRes.json();
               liveData = {
-                source: "God's Eye View Local Flight Tracker",
+                source: 'Local Spatial Flight Tracker',
                 totalTrackedAircraft: d.states?.length || 0,
                 sampleFlights: (d.states || []).slice(0, 5).map(s => ({
                   callsign: (s[1] || '').trim(),
@@ -979,15 +1492,86 @@ async function executeTool(toolName, toolArgs, context = {}) {
           }
         } catch (_) {}
 
+        // 2. Direct live public telemetry feeds (works in cloud production on Render too!)
+        if (!liveData) {
+          try {
+            if (layer === 'flights') {
+              const osRes = await fetch('https://opensky-network.org/api/states/all?lamin=6&lomin=68&lamax=36&lomax=98', {
+                headers: { 'User-Agent': 'Riya-StarkTrinity/3.5' },
+                signal: AbortSignal.timeout(7000)
+              });
+              if (osRes.ok) {
+                const d = await osRes.json();
+                liveData = {
+                  source: 'OpenSky Live ADS-B Radar (South Asia/Global)',
+                  totalTrackedAircraft: d.states?.length || 0,
+                  sampleFlights: (d.states || []).slice(0, 6).map(s => ({
+                    callsign: (s[1] || '').trim() || 'N/A',
+                    originCountry: s[2],
+                    altitudeMeters: s[7],
+                    velocityMs: s[9]
+                  }))
+                };
+              }
+            } else if (layer === 'satellites') {
+              const issRes = await fetch('https://api.wheretheiss.at/v1/satellites/25544', { signal: AbortSignal.timeout(6000) });
+              if (issRes.ok) {
+                const iss = await issRes.json();
+                liveData = {
+                  source: 'Live Orbital Telemetry (ISS NORAD 25544)',
+                  satellite: iss.name || 'ISS',
+                  latitude: iss.latitude,
+                  longitude: iss.longitude,
+                  altitudeKm: Math.round(iss.altitude || 420),
+                  velocityKmh: Math.round(iss.velocity || 27600),
+                  visibility: iss.visibility
+                };
+              }
+            } else if (layer === 'hazards') {
+              const eqRes = await fetch('https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/2.5_day.geojson', { signal: AbortSignal.timeout(6000) });
+              if (eqRes.ok) {
+                const eq = await eqRes.json();
+                liveData = {
+                  source: 'USGS Global Seismic Hazard Feed (24h M2.5+)',
+                  totalEvents: eq.features?.length || 0,
+                  recentEvents: (eq.features || []).slice(0, 5).map(f => ({
+                    place: f.properties?.place,
+                    magnitude: f.properties?.mag,
+                    time: f.properties?.time ? new Date(f.properties.time).toISOString() : ''
+                  }))
+                };
+              }
+            } else if (layer === 'weather') {
+              const geoRes = await fetch(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(location === 'Global' ? 'New Delhi' : location)}&count=1`, { signal: AbortSignal.timeout(5000) });
+              const geo = geoRes.ok ? await geoRes.json() : null;
+              const lat = geo?.results?.[0]?.latitude ?? 28.6139;
+              const lon = geo?.results?.[0]?.longitude ?? 77.2090;
+              const resolvedName = geo?.results?.[0]?.name || location;
+              const wRes = await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current_weather=true`, { signal: AbortSignal.timeout(5000) });
+              if (wRes.ok) {
+                const w = await wRes.json();
+                liveData = {
+                  source: 'Open-Meteo Live Atmospheric Feed',
+                  location: resolvedName,
+                  temperatureC: w.current_weather?.temperature,
+                  windspeedKmh: w.current_weather?.windspeed,
+                  weatherCode: w.current_weather?.weathercode
+                };
+              }
+            }
+          } catch (feedErr) {
+            liveData = { status: 'feed_timeout', layer, note: feedErr.message };
+          }
+        }
+
         return {
           layer,
           location,
-          gods_eye_view_url: 'http://localhost:4173/',
-          public_gods_eye_url: 'https://godseyeview.ai/',
+          spatial_hud_url: `${SELF_URL || ''}/spatial`,
           liveData: liveData || {
             status: 'active',
-            source: "God's Eye View Spatial Intelligence",
-            details: `Active spatial feed for ${layer} across ${location}.`
+            source: 'Stark Trinity Spatial Reconnaissance',
+            details: `Spatial layer ${layer} queried for ${location}.`
           }
         };
       }
@@ -1022,17 +1606,150 @@ async function executeTool(toolName, toolArgs, context = {}) {
 }
 
 /**
- * Autonomous Agent Loop: Invokes Gemini with Tool Declarations, handles tool calls,
- * and feeds tool responses back to Gemini until a final response is generated.
+ * Autonomous OpenRouter Free-Model Agent Loop (Full Native Function Calling)
+ * Dynamically rotates across OpenRouter `:free` tool-capable models (Nemotron Ultra 550B,
+ * Gemma 4 31B, Ernie 5.5, Nemotron Lightning, openrouter/free) with full access to all tools.
+ */
+async function callOpenRouterAgent(sysPrompt, messagesList, context = {}) {
+  const cleanOpenRouterKey = (process.env.OPENROUTER_API_KEY || '').trim().replace(/^["']|["']$/g, '');
+  if (!cleanOpenRouterKey) return null;
+
+  const openAITools = toOpenAITools(FUNCTION_DECLARATIONS);
+  const candidateModels = await selectOpenRouterModelsForTask(messagesList);
+
+  const messages = [];
+  if (sysPrompt) messages.push({ role: 'system', content: sysPrompt });
+  for (const m of messagesList) {
+    if (m.role === 'system') continue;
+    const role = m.role === 'model' || m.role === 'assistant' ? 'assistant' : 'user';
+    if (m.imagePart?.inlineData?.data && role === 'user') {
+      messages.push({
+        role,
+        content: [
+          { type: 'text', text: m.content || 'Analyze this image.' },
+          {
+            type: 'image_url',
+            image_url: { url: `data:${m.imagePart.inlineData.mimeType || 'image/jpeg'};base64,${m.imagePart.inlineData.data}` }
+          }
+        ]
+      });
+    } else {
+      messages.push({ role, content: typeof m.content === 'string' ? m.content : JSON.stringify(m.content || '') });
+    }
+  }
+
+  let turns = 0;
+  const maxTurns = 6;
+  const toolSideEffects = {};
+  let lockedModel = null;
+
+  while (turns < maxTurns) {
+    turns++;
+    let assistantMsg = null;
+    const modelsToAttempt = lockedModel ? [lockedModel] : candidateModels;
+
+    for (const model of modelsToAttempt) {
+      try {
+        const res = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': `Bearer ${cleanOpenRouterKey}`,
+            'HTTP-Referer': 'https://riya.ai',
+            'X-Title': 'Riya Stark Trinity Autonomous Agent'
+          },
+          body: JSON.stringify({
+            model,
+            messages,
+            tools: openAITools,
+            tool_choice: 'auto',
+            temperature: parseFloat(process.env.TEMPERATURE || '0.35'),
+            max_tokens: parseInt(process.env.MAX_OUTPUT_TOKENS || '4096', 10)
+          }),
+          signal: AbortSignal.timeout(25000)
+        });
+        if (!res.ok) {
+          const errTxt = await res.text().catch(() => '');
+          console.warn(`>> [OpenRouter Agent] ${model} HTTP ${res.status}: ${errTxt.slice(0, 100)}`);
+          continue;
+        }
+        const data = await res.json();
+        const choice = data?.choices?.[0]?.message;
+        if (choice && (choice.content || (choice.tool_calls && choice.tool_calls.length))) {
+          assistantMsg = choice;
+          lockedModel = model;
+          if (context.onProviderUsed) {
+            context.onProviderUsed(`OpenRouter (${model}) [Free Tool Agent]`);
+          }
+          break;
+        }
+      } catch (err) {
+        console.warn(`>> [OpenRouter Agent] ${model} failed: ${err.message?.slice(0, 80)}`);
+      }
+    }
+
+    if (!assistantMsg) {
+      return null;
+    }
+
+    const toolCalls = assistantMsg.tool_calls || [];
+    if (toolCalls.length > 0) {
+      messages.push({
+        role: 'assistant',
+        content: assistantMsg.content || '',
+        tool_calls: toolCalls
+      });
+
+      for (const tc of toolCalls) {
+        const fnName = tc.function?.name;
+        let parsedArgs = {};
+        try {
+          parsedArgs = typeof tc.function?.arguments === 'string'
+            ? JSON.parse(tc.function.arguments || '{}')
+            : (tc.function?.arguments || {});
+        } catch (_) {}
+
+        console.log(`>> [OpenRouter Step ${turns}] (${lockedModel}) called tool: ${fnName}`);
+        const toolOutput = await executeTool(fnName, parsedArgs, context);
+        trackToolSideEffects(fnName, toolOutput, toolSideEffects);
+
+        messages.push({
+          role: 'tool',
+          tool_call_id: tc.id || `call_${turns}_${fnName}`,
+          name: fnName,
+          content: JSON.stringify(toolOutput).slice(0, 12000)
+        });
+      }
+      continue;
+    }
+
+    if (assistantMsg.content) {
+      return {
+        text: assistantMsg.content.trim(),
+        sideEffects: toolSideEffects,
+        provider: `OpenRouter (${lockedModel})`
+      };
+    }
+  }
+
+  return null;
+}
+
+/**
+ * Autonomous Agent Loop: Invokes Gemini with Tool Declarations + Google Search,
+ * dynamically fails over to OpenRouter `:free` Tool Agent on quota/errors (never losing tools),
+ * and falls back to plain multi-provider chain only as last resort.
  */
 async function callGeminiAgent(sysPrompt, messagesList, context = {}, fallbackFn) {
   const cleanKey = (process.env.GEMINI_API_KEY || '').trim().replace(/^["']|["']$/g, '');
   if (!cleanKey) {
+    const orAgentRes = await callOpenRouterAgent(sysPrompt, messagesList, context);
+    if (orAgentRes) return orAgentRes;
     if (fallbackFn) {
       const fallbackText = await fallbackFn(sysPrompt, messagesList);
       return { text: fallbackText };
     }
-    return { text: "Riya System Notice: GEMINI_API_KEY is missing." };
+    return { text: "Please try again in a moment." };
   }
 
   // Format messages into Gemini format
@@ -1108,13 +1825,13 @@ async function callGeminiAgent(sysPrompt, messagesList, context = {}, fallbackFn
           const res = await fetch(url, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(attemptPayload)
+            body: JSON.stringify(attemptPayload),
+            signal: AbortSignal.timeout(25000)
           });
           const data = await res.json();
           if (data.candidates && data.candidates[0]?.content) {
             responseData = data.candidates[0].content;
             usedModel = model;
-            // On subsequent turns, re-use same model and tools config
             payload.tools = toolCfg;
             break;
           }
@@ -1129,6 +1846,10 @@ async function callGeminiAgent(sysPrompt, messagesList, context = {}, fallbackFn
     }
 
     if (!responseData || !responseData.parts || !responseData.parts.length) {
+      // Fail over seamlessly to OpenRouter Free Tool Agent so tools & web search keep working!
+      const orAgentRes = await callOpenRouterAgent(sysPrompt, messagesList, context);
+      if (orAgentRes) return orAgentRes;
+
       if (fallbackFn) {
         const fallbackText = await fallbackFn(sysPrompt, messagesList);
         return { text: fallbackText };
@@ -1138,6 +1859,9 @@ async function callGeminiAgent(sysPrompt, messagesList, context = {}, fallbackFn
 
     if (turns === 1 && usedModel) {
       console.log(`>> [Agent] Active model: ${usedModel}`);
+      if (context.onProviderUsed) {
+        context.onProviderUsed(`Google Gemini (${usedModel}) [Tool + Search Agent]`);
+      }
     }
 
     // Check if Gemini invoked a function call
@@ -1148,23 +1872,7 @@ async function callGeminiAgent(sysPrompt, messagesList, context = {}, fallbackFn
       console.log(`>> [Agent Step ${turns}] Model called function: ${name}`);
 
       const toolOutput = await executeTool(name, args, context);
-
-      if (name === 'deploy_web_preview' && toolOutput.live_url) {
-        toolSideEffects.previewUrl = toolOutput.live_url;
-      }
-      if (name === 'image_generate' && toolOutput.image_url) {
-        toolSideEffects.imageUrl = toolOutput.image_url;
-      }
-      if (name === 'run_sandbox_code') {
-        toolSideEffects.sandboxOutput = toolOutput;
-      }
-      if (name === 'render_3d_spatial_view' && toolOutput.live_url) {
-        toolSideEffects.previewUrl = toolOutput.live_url;
-        toolSideEffects.spatial3d = toolOutput;
-      }
-      if (name === 'system_telemetry') {
-        toolSideEffects.telemetry = toolOutput;
-      }
+      trackToolSideEffects(name, toolOutput, toolSideEffects);
 
       payload.contents.push({
         role: 'model',
@@ -1204,5 +1912,9 @@ module.exports = {
   FUNCTION_DECLARATIONS,
   executeTool,
   callGeminiAgent,
+  callOpenRouterAgent,
+  getOpenRouterFreeModels,
+  searchWebLive,
+  searchWebImages,
   extractWebPage
 };
