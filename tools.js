@@ -1663,6 +1663,46 @@ async function executeTool(toolName, toolArgs, context = {}) {
 }
 
 /**
+ * Parse XML/JSON text-emitted tool calls (fallback for open models that emit <tool_call>...</tool_call> in content).
+ */
+function parseTextToolCalls(content = '') {
+  const calls = [];
+  const matches = [...String(content).matchAll(/<tool_call>([\s\S]*?)<\/tool_call>/gi)];
+  for (const m of matches) {
+    const inner = (m[1] || '').trim();
+    if (!inner) continue;
+    if (inner.startsWith('{')) {
+      try {
+        const obj = JSON.parse(inner);
+        if (obj.name) {
+          calls.push({
+            name: obj.name.trim(),
+            args: typeof obj.arguments === 'string' ? JSON.parse(obj.arguments || '{}') : (obj.arguments || obj.args || {})
+          });
+          continue;
+        }
+      } catch (_) {}
+    }
+    const fnNameMatch = inner.match(/^([a-zA-Z0-9_]+)/);
+    if (fnNameMatch) {
+      const fnName = fnNameMatch[1].trim();
+      const args = {};
+      const argPairs = [...inner.matchAll(/<arg_key>([\s\S]*?)<\/arg_key>\s*<arg_value>([\s\S]*?)<\/arg_value>/gi)];
+      for (const ap of argPairs) {
+        const k = ap[1].trim();
+        let v = ap[2].trim();
+        if ((v.startsWith('{') && v.endsWith('}')) || (v.startsWith('[') && v.endsWith(']'))) {
+          try { v = JSON.parse(v); } catch (_) {}
+        }
+        args[k] = v;
+      }
+      calls.push({ name: fnName, args });
+    }
+  }
+  return calls;
+}
+
+/**
  * Autonomous OpenRouter Free-Model Agent Loop (Full Native Function Calling)
  * Dynamically rotates across OpenRouter `:free` tool-capable models (Nemotron Ultra 550B,
  * Gemma 4 31B, Ernie 5.5, Nemotron Lightning, openrouter/free) with full access to all tools.
@@ -1755,15 +1795,15 @@ async function callOpenRouterAgent(sysPrompt, messagesList, context = {}) {
       return null;
     }
 
-    const toolCalls = assistantMsg.tool_calls || [];
-    if (toolCalls.length > 0) {
+    const nativeToolCalls = assistantMsg.tool_calls || [];
+    if (nativeToolCalls.length > 0) {
       messages.push({
         role: 'assistant',
         content: assistantMsg.content || '',
-        tool_calls: toolCalls
+        tool_calls: nativeToolCalls
       });
 
-      for (const tc of toolCalls) {
+      for (const tc of nativeToolCalls) {
         const fnName = tc.function?.name;
         let parsedArgs = {};
         try {
@@ -1786,12 +1826,36 @@ async function callOpenRouterAgent(sysPrompt, messagesList, context = {}) {
       continue;
     }
 
+    // Handle models that emit <tool_call>...</tool_call> XML inside content text
+    const textToolCalls = parseTextToolCalls(assistantMsg.content || '');
+    if (textToolCalls.length > 0) {
+      messages.push({ role: 'assistant', content: assistantMsg.content });
+      const toolResultsText = [];
+      for (const tc of textToolCalls) {
+        console.log(`>> [OpenRouter XML Step ${turns}] (${preferredModel}) called tool: ${tc.name}`);
+        const toolOutput = await executeTool(tc.name, tc.args, context);
+        trackToolSideEffects(tc.name, toolOutput, toolSideEffects);
+        toolResultsText.push(`Tool \`${tc.name}\` result:\n${JSON.stringify(toolOutput).slice(0, 8000)}`);
+      }
+      messages.push({
+        role: 'user',
+        content: `${toolResultsText.join('\n\n')}\n\nNow provide the clean, final answer using the verified tool data above. Do NOT emit <tool_call> tags.`
+      });
+      continue;
+    }
+
     if (assistantMsg.content) {
-      return {
-        text: assistantMsg.content.trim(),
-        sideEffects: toolSideEffects,
-        provider: `OpenRouter (${preferredModel})`
-      };
+      const cleanedFinal = assistantMsg.content
+        .replace(/<tool_call>[\s\S]*?<\/tool_call>/gi, '')
+        .replace(/<think>[\s\S]*?<\/think>/gi, '')
+        .trim();
+      if (cleanedFinal) {
+        return {
+          text: cleanedFinal,
+          sideEffects: toolSideEffects,
+          provider: `OpenRouter (${preferredModel})`
+        };
+      }
     }
   }
 
@@ -1976,6 +2040,7 @@ module.exports = {
   executeTool,
   callGeminiAgent,
   callOpenRouterAgent,
+  parseTextToolCalls,
   getOpenRouterFreeModels,
   searchWebLive,
   searchWebImages,
