@@ -26,7 +26,7 @@ async function runTests() {
   assert.strictEqual(compProfile.domain, 'zerodha.com');
   assert(Array.isArray(compProfile.mxRecords));
   assert(compProfile.chartData);
-  console.log(`[PASS] ✅ Company OSINT: Mail Provider: ${compProfile.mailProvider}, CDN: ${compProfile.cdn}`);
+  console.log(`[PASS] ✅ Company OSINT: Mail Provider: ${compProfile.mailProvider}, CDN: ${compProfile.cdn}, TLS: ${compProfile.tlsCert?.issuer || 'N/A'}, RDAP: ${compProfile.rdapInfo?.registered || 'N/A'}`);
 
   // 3. Test NotebookLM Synthesizer
   console.log("--- 3. Testing NotebookLM Grounded Synthesizer ---");
@@ -89,15 +89,18 @@ async function runTests() {
   });
   console.log(`[PASS] ✅ OpenRouter Free Fleet: Discovered ${freeModels.length} tool-capable free models | ${toolNames.length} total tools active`);
 
-  // 7. Test Live Web Search, Real Image Search & GodEye Telemetry Feeds
-  console.log("--- 7. Testing Live Web Search, Real Web Images & GodEye Live Feeds ---");
-  const webRes = await searchWebLive('GTA 6 release', 'news');
-  assert((webRes.news && webRes.news.length > 0) || (webRes.wikipedia && webRes.wikipedia.length > 0));
+  // 7. Test Live Web Search, World Data, Real Image Search & GodEye Telemetry Feeds
+  console.log("--- 7. Testing Live Web Search, World Data, Real Images & GodEye Live Feeds ---");
+  const webRes = await searchWebLive('India GDP world data', 'general');
+  assert((webRes.news && webRes.news.length > 0) || (webRes.wikipedia && webRes.wikipedia.length > 0) || webRes.worldData);
+  const entityProfile = await profileTarget('Elon Musk');
+  assert.strictEqual(entityProfile.type, 'entity');
+  assert(entityProfile.summary && entityProfile.summary.length > 20);
   const realImgs = await searchWebImages('Falcon 9 launch', 1);
   assert(Array.isArray(realImgs) && realImgs.length === 1 && Buffer.isBuffer(realImgs[0].buffer));
   const satTelemetry = await executeTool('gods_eye_live_intel', { layer: 'satellites', location: 'Global' });
   assert(satTelemetry.liveData && (satTelemetry.liveData.latitude !== undefined || satTelemetry.liveData.status));
-  console.log(`[PASS] ✅ Live Feeds: Web Search (${webRes.news.length} news), Web Image (${realImgs[0].source}), Satellite Intel verified`);
+  console.log(`[PASS] ✅ Live World Data & OSINT: Entity "${entityProfile.entity}" (${entityProfile.recentHeadlines.length} headlines), WorldBank=${Boolean(webRes.worldData)}, Image=${realImgs[0].source}, ISS=${satTelemetry.liveData.latitude ?? 'online'}`);
 
   console.log("========================================================");
   console.log(">> ALL INTEL & OSINT TESTS PASSED SUCCESSFULLY!");

@@ -109,20 +109,97 @@ Actionable, pragmatic takeaways for shipping and execution.`;
   };
 }
 
-// ── 2. LEGAL PUBLIC OSINT & DEVELOPER / COMPANY / EMAIL PROFILER ─────────────
+// ── 2. LEGAL PUBLIC OSINT & DEVELOPER / COMPANY / EMAIL / WORLD ENTITY PROFILER
+const tls = require('tls');
+
+async function inspectTlsAndRdap(domain) {
+  const cleanDomain = (domain || '').replace(/^www\./i, '').toLowerCase();
+  const tlsPromise = new Promise(resolve => {
+    try {
+      const sock = tls.connect(443, cleanDomain, { servername: cleanDomain, timeout: 4500 }, () => {
+        try {
+          const cert = sock.getPeerCertificate();
+          resolve({
+            issuer: cert.issuer?.O || cert.issuer?.CN || 'Unknown CA',
+            subject: cert.subject?.CN || cleanDomain,
+            validFrom: cert.valid_from || null,
+            validTo: cert.valid_to || null
+          });
+        } catch (_) {
+          resolve(null);
+        }
+        sock.destroy();
+      });
+      sock.on('error', () => { sock.destroy(); resolve(null); });
+      sock.on('timeout', () => { sock.destroy(); resolve(null); });
+    } catch (_) {
+      resolve(null);
+    }
+  });
+
+  const rdapPromise = (async () => {
+    try {
+      const tld = cleanDomain.split('.').pop();
+      const rdapUrl = (tld === 'com' || tld === 'net')
+        ? `https://rdap.verisign.com/${tld}/v1/domain/${encodeURIComponent(cleanDomain)}`
+        : `https://rdap.org/domain/${encodeURIComponent(cleanDomain)}`;
+      const res = await fetch(rdapUrl, {
+        headers: { 'Accept': 'application/rdap+json', 'User-Agent': 'Riya-StarkTrinity-OSINT/3.5' },
+        signal: AbortSignal.timeout(5500)
+      });
+      if (!res.ok) return null;
+      const d = await res.json();
+      const events = {};
+      for (const ev of (d.events || [])) {
+        if (ev.eventAction && ev.eventDate) events[ev.eventAction] = ev.eventDate.split('T')[0];
+      }
+      return {
+        registered: events.registration || null,
+        expires: events.expiration || null,
+        lastChanged: events['last changed'] || null,
+        status: (d.status || []).slice(0, 3),
+        nameservers: (d.nameservers || []).map(n => n.ldhName).filter(Boolean).slice(0, 3)
+      };
+    } catch (_) {
+      return null;
+    }
+  })();
+
+  const [tlsCert, rdapInfo] = await Promise.all([tlsPromise, rdapPromise]);
+  return { tlsCert, rdapInfo };
+}
+
 async function profileTarget(targetInput, targetType = 'auto') {
   const cleanTarget = (targetInput || '').trim().replace(/^@/, '');
-  if (!cleanTarget) throw new Error('Target (GitHub username, company domain, or email address) is required');
+  if (!cleanTarget) throw new Error('Target (GitHub username, company domain, email address, or public entity) is required');
 
   const isEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanTarget);
-  const isDomain = cleanTarget.includes('.') && !cleanTarget.startsWith('http') && !isEmail;
+  const isDomain = cleanTarget.includes('.') && !cleanTarget.includes(' ') && !cleanTarget.startsWith('http') && !isEmail;
 
   if (targetType === 'email' || isEmail) {
     return await profileEmailAddress(cleanTarget);
-  } else if (targetType === 'developer' || (!isDomain && !isEmail)) {
-    return await profileGitHubDeveloper(cleanTarget);
-  } else {
+  }
+  if (targetType === 'company' || isDomain) {
     return await profileCompanyDomain(cleanTarget);
+  }
+  if (targetType === 'entity' || cleanTarget.includes(' ')) {
+    return await profilePublicEntity(cleanTarget);
+  }
+  // Try developer profile first; if user doesn't exist or is an empty squatted handle, resolve World Entity OSINT
+  try {
+    const dev = await profileGitHubDeveloper(cleanTarget);
+    if (targetType === 'auto' && dev.publicRepos === 0) {
+      const entityFallback = await profilePublicEntity(cleanTarget).catch(() => null);
+      if (entityFallback && entityFallback.summary && !entityFallback.summary.startsWith('Public entity profile aggregated')) {
+        return entityFallback;
+      }
+    }
+    return dev;
+  } catch (devErr) {
+    if (devErr.message.includes('not found') || targetType === 'auto') {
+      return await profilePublicEntity(cleanTarget);
+    }
+    throw devErr;
   }
 }
 
@@ -331,58 +408,82 @@ async function profileGitHubDeveloper(username) {
   };
 }
 
-// 2b. Company & Domain OSINT via Public DNS-over-HTTPS & HTTP Headers
+// 2b. Company & Domain OSINT via Public DNS-over-HTTPS, TLS Cert, RDAP & Headers
 async function profileCompanyDomain(rawDomain) {
   const domain = rawDomain.replace(/^https?:\/\//i, '').replace(/\/.*$/, '').toLowerCase();
   console.log(`>> [OSINT Engine]: Profiling Company Domain: ${domain}`);
 
   // Query DNS Records via Google DNS-over-HTTPS
-  const dnsRecords = { mx: [], a: [], txt: [] };
+  const dnsRecords = { mx: [], a: [], txt: [], spf: null, dmarc: null };
   try {
-    const [mxRes, aRes, txtRes] = await Promise.all([
-      fetch(`https://dns.google/resolve?name=${encodeURIComponent(domain)}&type=MX`).then(r => r.json()).catch(() => null),
-      fetch(`https://dns.google/resolve?name=${encodeURIComponent(domain)}&type=A`).then(r => r.json()).catch(() => null),
-      fetch(`https://dns.google/resolve?name=${encodeURIComponent(domain)}&type=TXT`).then(r => r.json()).catch(() => null)
+    const [mxRes, aRes, txtRes, dmarcRes] = await Promise.all([
+      fetch(`https://dns.google/resolve?name=${encodeURIComponent(domain)}&type=MX`, { signal: AbortSignal.timeout(5000) }).then(r => r.json()).catch(() => null),
+      fetch(`https://dns.google/resolve?name=${encodeURIComponent(domain)}&type=A`, { signal: AbortSignal.timeout(5000) }).then(r => r.json()).catch(() => null),
+      fetch(`https://dns.google/resolve?name=${encodeURIComponent(domain)}&type=TXT`, { signal: AbortSignal.timeout(5000) }).then(r => r.json()).catch(() => null),
+      fetch(`https://dns.google/resolve?name=_dmarc.${encodeURIComponent(domain)}&type=TXT`, { signal: AbortSignal.timeout(5000) }).then(r => r.json()).catch(() => null)
     ]);
 
     if (mxRes?.Answer) dnsRecords.mx = mxRes.Answer.map(a => a.data);
     if (aRes?.Answer) dnsRecords.a = aRes.Answer.map(a => a.data);
-    if (txtRes?.Answer) dnsRecords.txt = txtRes.Answer.map(a => a.data.slice(0, 100));
+    if (txtRes?.Answer) {
+      dnsRecords.txt = txtRes.Answer.map(a => a.data.slice(0, 100));
+      const spf = txtRes.Answer.find(a => (a.data || '').toLowerCase().includes('v=spf1'));
+      if (spf) dnsRecords.spf = spf.data.replace(/"/g, '');
+    }
+    if (dmarcRes?.Answer) {
+      const dm = dmarcRes.Answer.find(a => (a.data || '').toLowerCase().includes('v=dmarc1'));
+      if (dm) dnsRecords.dmarc = dm.data.replace(/"/g, '');
+    }
   } catch (dnsErr) {
     console.warn(`[DNS OSINT Warning]:`, dnsErr.message);
   }
 
-  // Detect HTTP Security & Infrastructure Headers
+  // Detect HTTP Security, Page Title & Infrastructure Headers + TLS/RDAP in parallel
   const techStack = {
     server: 'Unknown',
     cdn: 'None detected',
     hsts: false,
-    securityHeadersCount: 0
+    securityHeadersCount: 0,
+    siteTitle: ''
   };
 
-  try {
-    const headRes = await fetch(`https://${domain}`, { method: 'HEAD', redirect: 'follow' });
-    const serverHeader = headRes.headers.get('server') || '';
-    const cfRay = headRes.headers.get('cf-ray');
-    const hsts = headRes.headers.get('strict-transport-security');
-    const xFrame = headRes.headers.get('x-frame-options');
-    const xss = headRes.headers.get('x-xss-protection');
+  const [httpInfo, infraInfo] = await Promise.all([
+    (async () => {
+      try {
+        const res = await fetch(`https://${domain}`, {
+          method: 'GET',
+          redirect: 'follow',
+          headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)' },
+          signal: AbortSignal.timeout(6000)
+        });
+        const serverHeader = res.headers.get('server') || '';
+        const cfRay = res.headers.get('cf-ray');
+        const hsts = res.headers.get('strict-transport-security');
+        const xFrame = res.headers.get('x-frame-options');
+        const xss = res.headers.get('x-xss-protection');
 
-    techStack.server = serverHeader || 'Protected/Hidden';
-    if (cfRay || serverHeader.toLowerCase().includes('cloudflare')) techStack.cdn = 'Cloudflare';
-    else if (headRes.headers.get('x-amz-cf-id')) techStack.cdn = 'AWS CloudFront';
-    else if (headRes.headers.get('x-vercel-id')) techStack.cdn = 'Vercel Edge';
-    else if (headRes.headers.get('x-nf-request-id')) techStack.cdn = 'Netlify Edge';
+        techStack.server = serverHeader || 'Protected/Hidden';
+        if (cfRay || serverHeader.toLowerCase().includes('cloudflare')) techStack.cdn = 'Cloudflare';
+        else if (res.headers.get('x-amz-cf-id')) techStack.cdn = 'AWS CloudFront';
+        else if (res.headers.get('x-vercel-id')) techStack.cdn = 'Vercel Edge';
+        else if (res.headers.get('x-nf-request-id')) techStack.cdn = 'Netlify Edge';
 
-    if (hsts) techStack.hsts = true;
-    let secCount = 0;
-    if (hsts) secCount++;
-    if (xFrame) secCount++;
-    if (xss) secCount++;
-    techStack.securityHeadersCount = secCount;
-  } catch (httpErr) {
-    techStack.server = `Inaccessible or timeout (${httpErr.message})`;
-  }
+        if (hsts) techStack.hsts = true;
+        let secCount = 0;
+        if (hsts) secCount++;
+        if (xFrame) secCount++;
+        if (xss) secCount++;
+        techStack.securityHeadersCount = secCount;
+
+        const html = (await res.text().catch(() => '')).slice(0, 12000);
+        const titleM = html.match(/<title[^>]*>([^<]+)<\/title>/i);
+        if (titleM?.[1]) techStack.siteTitle = titleM[1].replace(/\s+/g, ' ').trim();
+      } catch (httpErr) {
+        techStack.server = `Inaccessible or timeout (${httpErr.message})`;
+      }
+    })(),
+    inspectTlsAndRdap(domain)
+  ]);
 
   // Identify Mail Providers from MX
   let mailProvider = 'Self-Hosted or Custom';
@@ -401,7 +502,7 @@ async function profileCompanyDomain(rawDomain) {
       Math.min(100, Math.max(50, dnsRecords.mx.length * 20)),
       techStack.cdn !== 'None detected' ? 95 : 40,
       mailProvider !== 'Self-Hosted or Custom' ? 95 : 70,
-      techStack.hsts ? 98 : 45
+      techStack.hsts || infraInfo.tlsCert ? 96 : 45
     ],
     datasetLabel: 'Infrastructure Resilience Score (0-100)'
   };
@@ -409,13 +510,74 @@ async function profileCompanyDomain(rawDomain) {
   return {
     type: 'company',
     domain,
+    siteTitle: techStack.siteTitle || domain,
     mailProvider,
     mxRecords: dnsRecords.mx.slice(0, 4),
     aRecords: dnsRecords.a.slice(0, 3),
+    spfRecord: dnsRecords.spf,
+    dmarcRecord: dnsRecords.dmarc,
     cdn: techStack.cdn,
     server: techStack.server,
     hstsEnabled: techStack.hsts,
+    tlsCert: infraInfo.tlsCert,
+    rdapInfo: infraInfo.rdapInfo,
     securityHeadersScore: `${techStack.securityHeadersCount}/3 standard headers`,
+    chartData
+  };
+}
+
+// 2c. World Entity / Public Organization / Person OSINT via Wikipedia + Wikidata + News
+async function profilePublicEntity(query) {
+  const clean = (query || '').trim();
+  console.log(`>> [OSINT Engine]: Profiling Public World Entity: ${clean}`);
+
+  const [wikiSum, wikidata, news] = await Promise.all([
+    fetch(`https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(clean.replace(/\s+/g, '_'))}`, {
+      headers: { 'User-Agent': 'Riya-StarkTrinity-OSINT/3.5' },
+      signal: AbortSignal.timeout(6000)
+    }).then(r => r.ok ? r.json() : null).catch(() => null),
+    fetch(`https://www.wikidata.org/w/api.php?action=wbsearchentities&search=${encodeURIComponent(clean)}&language=en&format=json&limit=3`, {
+      headers: { 'User-Agent': 'Riya-StarkTrinity-OSINT/3.5' },
+      signal: AbortSignal.timeout(6000)
+    }).then(r => r.ok ? r.json() : null).catch(() => null),
+    fetch(`https://www.bing.com/news/search?q=${encodeURIComponent(clean)}&format=rss`, {
+      headers: { 'User-Agent': 'Mozilla/5.0' },
+      signal: AbortSignal.timeout(6000)
+    }).then(r => r.ok ? r.text() : '').catch(() => '')
+  ]);
+
+  const headlines = [...(news || '').matchAll(/<item>([\s\S]*?)<\/item>/g)].slice(0, 4).map(m => {
+    const t = m[1].match(/<title><!\[CDATA\[(.*?)\]\]><\/title>|<title>(.*?)<\/title>/);
+    const p = m[1].match(/<pubDate>(.*?)<\/pubDate>/);
+    return { title: (t?.[1] || t?.[2] || '').trim(), published: p?.[1] || '' };
+  }).filter(h => h.title);
+
+  const entityDesc = wikidata?.search?.[0]?.description || wikiSum?.description || 'Public Global Entity';
+  const summaryText = wikiSum?.extract || 'Public entity profile aggregated from Wikipedia, Wikidata, and live news feeds.';
+
+  const chartData = {
+    type: 'radar',
+    title: `World Intel: ${clean.slice(0, 24)}`,
+    labels: ['Encyclopedia Coverage', 'Wikidata Identity', 'Media Velocity', 'Global Relevance', 'Verification Confidence'],
+    data: [
+      wikiSum?.extract ? 95 : 40,
+      wikidata?.search?.length ? 92 : 35,
+      Math.min(100, 45 + headlines.length * 14),
+      88,
+      (wikiSum?.extract || headlines.length) ? 94 : 45
+    ],
+    datasetLabel: 'Public Intelligence Coverage (0-100)'
+  };
+
+  return {
+    type: 'entity',
+    entity: wikiSum?.title || clean,
+    description: entityDesc,
+    summary: summaryText,
+    wikipediaUrl: wikiSum?.content_urls?.desktop?.page || null,
+    imageUrl: wikiSum?.thumbnail?.source || null,
+    wikidataMatches: (wikidata?.search || []).map(s => ({ label: s.label, description: s.description })),
+    recentHeadlines: headlines,
     chartData
   };
 }

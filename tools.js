@@ -363,12 +363,12 @@ const FUNCTION_DECLARATIONS = [
   },
   {
     name: 'osint_profiler',
-    description: '100% legal public intelligence and tech-stack profiler for developers (GitHub username), companies (domain), or email addresses (Gravatar public persona, GitHub profile, SPF/DMARC & mail infrastructure). Gathers public repository activity, tech stack, DNS/MX infrastructure, and architectural metrics.',
+    description: '100% legal public intelligence & world-data profiler for developers (GitHub username), companies/domains (DNS, MX, SPF/DMARC, TLS cert issuer/expiry, RDAP registration), emails (Gravatar, GitHub, mail host), OR public world entities/organizations/people (Wikipedia, Wikidata, live news).',
     parameters: {
       type: 'OBJECT',
       properties: {
-        target: { type: 'STRING', description: 'GitHub username (e.g. Ajaykumar106), company domain (e.g. zerodha.com), or email address (e.g. name@company.com)' },
-        target_type: { type: 'STRING', description: 'Type: developer, company, email, or auto' }
+        target: { type: 'STRING', description: 'GitHub username (Ajaykumar106), company domain (zerodha.com), email (name@company.com), or public entity/org/person (SpaceX, India)' },
+        target_type: { type: 'STRING', description: 'Type: developer, company, email, entity, or auto' }
       },
       required: ['target']
     }
@@ -513,8 +513,9 @@ async function extractWebPage(url) {
 }
 
 /**
- * Live Web Search Engine (Bing News RSS + Wikipedia Search + DuckDuckGo Instant API)
- * Enables real-time 2026 factual grounding even on OpenRouter :free or Groq models.
+ * Live Web & World Data Search Engine
+ * Combines Bing News RSS, Wikipedia Search + Summary, Wikidata Entities, HackerNews, and World Bank Open Data
+ * so every model gets real-time global facts, links, and macro statistics.
  */
 async function searchWebLive(query, category = 'general') {
   const cleanQuery = (query || '').trim();
@@ -526,6 +527,10 @@ async function searchWebLive(query, category = 'general') {
     timestamp: new Date().toISOString(),
     news: [],
     wikipedia: [],
+    wikiSummary: '',
+    wikidata: [],
+    techDiscussions: [],
+    worldData: null,
     instantSummary: ''
   };
 
@@ -534,7 +539,7 @@ async function searchWebLive(query, category = 'general') {
   const bingTask = async () => {
     const rssRes = await fetch(`https://www.bing.com/news/search?q=${encodeURIComponent(cleanQuery)}&format=rss`, {
       headers,
-      signal: AbortSignal.timeout(10000)
+      signal: AbortSignal.timeout(9000)
     });
     if (!rssRes.ok) return;
     const xml = await rssRes.text();
@@ -566,7 +571,7 @@ async function searchWebLive(query, category = 'general') {
   const wikiTask = async () => {
     const wikiRes = await fetch(
       `https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(cleanQuery)}&srlimit=3&format=json&origin=*`,
-      { headers: { 'User-Agent': 'Riya-StarkTrinity/3.5' }, signal: AbortSignal.timeout(10000) }
+      { headers: { 'User-Agent': 'Riya-StarkTrinity/3.5' }, signal: AbortSignal.timeout(9000) }
     );
     if (!wikiRes.ok) return;
     const wData = await wikiRes.json();
@@ -575,19 +580,71 @@ async function searchWebLive(query, category = 'general') {
       snippet: (s.snippet || '').replace(/<[^>]+>/g, '').replace(/&quot;/g, '"').replace(/&#039;/g, "'").trim(),
       url: `https://en.wikipedia.org/wiki/${encodeURIComponent(s.title.replace(/\s+/g, '_'))}`
     }));
+
+    // Fetch deep REST summary of top Wikipedia hit
+    const topTitle = results.wikipedia[0]?.title;
+    if (topTitle) {
+      const sumRes = await fetch(`https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(topTitle.replace(/\s+/g, '_'))}`, {
+        headers: { 'User-Agent': 'Riya-StarkTrinity/3.5' },
+        signal: AbortSignal.timeout(5000)
+      });
+      if (sumRes.ok) {
+        const sData = await sumRes.json();
+        if (sData.extract) results.wikiSummary = sData.extract.slice(0, 900);
+      }
+    }
+  };
+
+  const wikidataTask = async () => {
+    const wdRes = await fetch(
+      `https://www.wikidata.org/w/api.php?action=wbsearchentities&search=${encodeURIComponent(cleanQuery)}&language=en&format=json&limit=3`,
+      { headers: { 'User-Agent': 'Riya-StarkTrinity/3.5' }, signal: AbortSignal.timeout(7000) }
+    );
+    if (!wdRes.ok) return;
+    const wd = await wdRes.json();
+    results.wikidata = (wd.search || []).map(s => ({ label: s.label, description: s.description || '' }));
+  };
+
+  const hnTask = async () => {
+    const hnRes = await fetch(
+      `https://hn.algolia.com/api/v1/search?query=${encodeURIComponent(cleanQuery)}&tags=story&hitsPerPage=3`,
+      { signal: AbortSignal.timeout(6000) }
+    );
+    if (!hnRes.ok) return;
+    const hn = await hnRes.json();
+    results.techDiscussions = (hn.hits || []).map(h => ({ title: h.title, url: h.url || `https://news.ycombinator.com/item?id=${h.objectID}` }));
+  };
+
+  const worldBankTask = async () => {
+    if (!/(gdp|population|economy|world\s*data|india|usa|china|japan|uk|germany|brazil|inflation)/i.test(cleanQuery)) return;
+    const code = /india/i.test(cleanQuery) ? 'IND' : /usa|united states|america/i.test(cleanQuery) ? 'USA' : /china/i.test(cleanQuery) ? 'CHN' : /japan/i.test(cleanQuery) ? 'JPN' : /uk|britain/i.test(cleanQuery) ? 'GBR' : /germany/i.test(cleanQuery) ? 'DEU' : 'WLD';
+    const ind = /population/i.test(cleanQuery) ? 'SP.POP.TOTL' : 'NY.GDP.MKTP.CD';
+    const wbRes = await fetch(`https://api.worldbank.org/v2/country/${code}/indicator/${ind}?format=json&per_page=3`, { signal: AbortSignal.timeout(7000) });
+    if (!wbRes.ok) return;
+    const wb = await wbRes.json();
+    const latest = (wb?.[1] || []).find(x => x.value !== null);
+    if (latest) {
+      results.worldData = {
+        country: latest.country?.value || code,
+        indicator: latest.indicator?.value || ind,
+        year: latest.date,
+        value: latest.value,
+        source: 'World Bank Open Data API'
+      };
+    }
   };
 
   const ddgTask = async () => {
     const ddgRes = await fetch(
       `https://api.duckduckgo.com/?q=${encodeURIComponent(cleanQuery)}&format=json&no_html=1&skip_disambig=1`,
-      { headers, signal: AbortSignal.timeout(8000) }
+      { headers, signal: AbortSignal.timeout(7000) }
     );
     if (!ddgRes.ok) return;
     const ddg = await ddgRes.json();
     if (ddg.AbstractText) results.instantSummary = ddg.AbstractText;
   };
 
-  await Promise.allSettled([bingTask(), wikiTask(), ddgTask()]);
+  await Promise.allSettled([bingTask(), wikiTask(), wikidataTask(), hnTask(), worldBankTask(), ddgTask()]);
   return results;
 }
 
@@ -1641,14 +1698,17 @@ async function callOpenRouterAgent(sysPrompt, messagesList, context = {}) {
   let turns = 0;
   const maxTurns = 6;
   const toolSideEffects = {};
-  let lockedModel = null;
+  const failedModels = new Set();
+  let preferredModel = null;
 
   while (turns < maxTurns) {
     turns++;
     let assistantMsg = null;
-    const modelsToAttempt = lockedModel ? [lockedModel] : candidateModels;
+    const pool = preferredModel && !failedModels.has(preferredModel)
+      ? [preferredModel, ...candidateModels.filter(m => m !== preferredModel && !failedModels.has(m))]
+      : candidateModels.filter(m => !failedModels.has(m));
 
-    for (const model of modelsToAttempt) {
+    for (const model of pool) {
       try {
         const res = await fetch('https://openrouter.ai/api/v1/chat/completions', {
           method: 'POST',
@@ -1666,25 +1726,28 @@ async function callOpenRouterAgent(sysPrompt, messagesList, context = {}) {
             temperature: parseFloat(process.env.TEMPERATURE || '0.35'),
             max_tokens: parseInt(process.env.MAX_OUTPUT_TOKENS || '4096', 10)
           }),
-          signal: AbortSignal.timeout(25000)
+          signal: AbortSignal.timeout(22000)
         });
         if (!res.ok) {
           const errTxt = await res.text().catch(() => '');
           console.warn(`>> [OpenRouter Agent] ${model} HTTP ${res.status}: ${errTxt.slice(0, 100)}`);
+          failedModels.add(model);
           continue;
         }
         const data = await res.json();
         const choice = data?.choices?.[0]?.message;
         if (choice && (choice.content || (choice.tool_calls && choice.tool_calls.length))) {
           assistantMsg = choice;
-          lockedModel = model;
+          preferredModel = model;
           if (context.onProviderUsed) {
             context.onProviderUsed(`OpenRouter (${model}) [Free Tool Agent]`);
           }
           break;
         }
+        failedModels.add(model);
       } catch (err) {
         console.warn(`>> [OpenRouter Agent] ${model} failed: ${err.message?.slice(0, 80)}`);
+        failedModels.add(model);
       }
     }
 
@@ -1709,7 +1772,7 @@ async function callOpenRouterAgent(sysPrompt, messagesList, context = {}) {
             : (tc.function?.arguments || {});
         } catch (_) {}
 
-        console.log(`>> [OpenRouter Step ${turns}] (${lockedModel}) called tool: ${fnName}`);
+        console.log(`>> [OpenRouter Step ${turns}] (${preferredModel}) called tool: ${fnName}`);
         const toolOutput = await executeTool(fnName, parsedArgs, context);
         trackToolSideEffects(fnName, toolOutput, toolSideEffects);
 
@@ -1727,7 +1790,7 @@ async function callOpenRouterAgent(sysPrompt, messagesList, context = {}) {
       return {
         text: assistantMsg.content.trim(),
         sideEffects: toolSideEffects,
-        provider: `OpenRouter (${lockedModel})`
+        provider: `OpenRouter (${preferredModel})`
       };
     }
   }
