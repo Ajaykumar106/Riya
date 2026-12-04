@@ -1893,6 +1893,26 @@ async function callOpenRouterAgent(sysPrompt, messagesList, context = {}) {
 
     if (assistantMsg.content) {
       const cleanedFinal = stripToolMarkup(assistantMsg.content);
+      const lastUserText = (messagesList[messagesList.length - 1]?.content || '').trim();
+      const needsLiveFacts = /(latest|today|aaj|aajtak|ab tak|abtak|results|quarterly|stock|share price|price|news|2026|2027|release|weather|gdp|score|profit|revenue|match|launch)/i.test(lastUserText);
+
+      // Auto-Ground Guard: If model skipped calling any tool on a live-facts query, fetch searchWebLive and synthesize with real data!
+      if (cleanedFinal && collectedToolSnippets.length === 0 && needsLiveFacts && turns === 1) {
+        console.log(`>> [Auto-Ground Guard] Model skipped tools on live query; fetching searchWebLive automatically...`);
+        const liveData = await searchWebLive(lastUserText, 'news').catch(() => null);
+        if (liveData && (liveData.news?.length || liveData.wikipedia?.length || liveData.wikiSummary || liveData.worldData)) {
+          collectedToolSnippets.push(`[web_search]: ${JSON.stringify(liveData).slice(0, 6000)}`);
+          messages = [
+            ...baseMessages,
+            {
+              role: 'user',
+              content: `${lastUserText}\n\nVerified Live Search Data:\n${JSON.stringify(liveData).slice(0, 6000)}\n\nAnswer cleanly and respectfully as Joya (female voice: karti hoon) using the verified live data above. Notice "aajtak/ab tak" in Hindi means "till date / latest to date".`
+            }
+          ];
+          continue;
+        }
+      }
+
       if (cleanedFinal) {
         return {
           text: cleanedFinal,
