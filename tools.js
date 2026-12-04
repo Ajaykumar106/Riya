@@ -1722,10 +1722,11 @@ function parseTextToolCalls(content = '') {
   return calls;
 }
 
+let geminiCooldownUntil = 0;
+
 /**
  * Autonomous OpenRouter Free-Model Agent Loop (Full Native Function Calling)
- * Dynamically rotates across OpenRouter `:free` tool-capable models (Nemotron Ultra 550B,
- * Gemma 4 31B, Ernie 5.5, Nemotron Lightning, openrouter/free) with full access to all tools.
+ * Parallel tool dispatch, circuit-breaker fast rotation, clean Turn-2/3 synthesis under 30s.
  */
 async function callOpenRouterAgent(sysPrompt, messagesList, context = {}) {
   const cleanOpenRouterKey = (process.env.OPENROUTER_API_KEY || '').trim().replace(/^["']|["']$/g, '');
@@ -1734,13 +1735,13 @@ async function callOpenRouterAgent(sysPrompt, messagesList, context = {}) {
   const openAITools = toOpenAITools(FUNCTION_DECLARATIONS);
   const candidateModels = await selectOpenRouterModelsForTask(messagesList);
 
-  const messages = [];
-  if (sysPrompt) messages.push({ role: 'system', content: sysPrompt });
+  const baseMessages = [];
+  if (sysPrompt) baseMessages.push({ role: 'system', content: sysPrompt });
   for (const m of messagesList) {
     if (m.role === 'system') continue;
     const role = m.role === 'model' || m.role === 'assistant' ? 'assistant' : 'user';
     if (m.imagePart?.inlineData?.data && role === 'user') {
-      messages.push({
+      baseMessages.push({
         role,
         content: [
           { type: 'text', text: m.content || 'Analyze this image.' },
@@ -1751,47 +1752,64 @@ async function callOpenRouterAgent(sysPrompt, messagesList, context = {}) {
         ]
       });
     } else {
-      messages.push({ role, content: typeof m.content === 'string' ? m.content : JSON.stringify(m.content || '') });
+      baseMessages.push({ role, content: typeof m.content === 'string' ? m.content : JSON.stringify(m.content || '') });
     }
   }
 
+  let messages = [...baseMessages];
   let turns = 0;
-  const maxTurns = 6;
+  const maxTurns = 3;
+  const deadline = Date.now() + 28000;
   const toolSideEffects = {};
   const failedModels = new Set();
+  const collectedToolSnippets = [];
   let preferredModel = null;
 
-  while (turns < maxTurns) {
+  while (turns < maxTurns && Date.now() < deadline) {
     turns++;
     let assistantMsg = null;
+    const forceSynthesisOnly = turns === maxTurns && collectedToolSnippets.length > 0;
     const pool = preferredModel && !failedModels.has(preferredModel)
       ? [preferredModel, ...candidateModels.filter(m => m !== preferredModel && !failedModels.has(m))]
       : candidateModels.filter(m => !failedModels.has(m));
 
+    // If tool outputs were collected and a previous model failed on `role: 'tool'`, normalize history to plain messages
     for (const model of pool) {
+      if (Date.now() >= deadline) break;
       try {
+        const reqBody = {
+          model,
+          messages,
+          temperature: parseFloat(process.env.TEMPERATURE || '0.35'),
+          max_tokens: parseInt(process.env.MAX_OUTPUT_TOKENS || '4096', 10)
+        };
+        if (!forceSynthesisOnly) {
+          reqBody.tools = openAITools;
+          reqBody.tool_choice = 'auto';
+        }
+
         const res = await fetch('https://openrouter.ai/api/v1/chat/completions', {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
             'Authorization': `Bearer ${cleanOpenRouterKey}`,
-            'HTTP-Referer': 'https://riya.ai',
-            'X-Title': 'Riya Stark Trinity Autonomous Agent'
+            'HTTP-Referer': 'https://joya.ai',
+            'X-Title': 'Joya Personal Assistant'
           },
-          body: JSON.stringify({
-            model,
-            messages,
-            tools: openAITools,
-            tool_choice: 'auto',
-            temperature: parseFloat(process.env.TEMPERATURE || '0.35'),
-            max_tokens: parseInt(process.env.MAX_OUTPUT_TOKENS || '4096', 10)
-          }),
-          signal: AbortSignal.timeout(14000)
+          body: JSON.stringify(reqBody),
+          signal: AbortSignal.timeout(Math.min(12000, Math.max(4000, deadline - Date.now())))
         });
         if (!res.ok) {
           const errTxt = await res.text().catch(() => '');
           console.warn(`>> [OpenRouter Agent] ${model} HTTP ${res.status}: ${errTxt.slice(0, 100)}`);
           failedModels.add(model);
+          // If switching models mid-conversation with `role:'tool'`, flatten to baseMessages + tool summary for compatibility
+          if (collectedToolSnippets.length) {
+            messages = [
+              ...baseMessages,
+              { role: 'user', content: `Verified Tool Findings:\n${collectedToolSnippets.join('\n\n')}\n\nProvide a concise, complete final answer from this verified data. Do NOT emit <tool_call> tags.` }
+            ];
+          }
           continue;
         }
         const data = await res.json();
@@ -1811,19 +1829,17 @@ async function callOpenRouterAgent(sysPrompt, messagesList, context = {}) {
       }
     }
 
-    if (!assistantMsg) {
-      return null;
-    }
+    if (!assistantMsg) break;
 
     const nativeToolCalls = assistantMsg.tool_calls || [];
-    if (nativeToolCalls.length > 0) {
+    if (nativeToolCalls.length > 0 && turns < maxTurns) {
       messages.push({
         role: 'assistant',
         content: assistantMsg.content || '',
         tool_calls: nativeToolCalls
       });
 
-      for (const tc of nativeToolCalls) {
+      const execResults = await Promise.all(nativeToolCalls.map(async (tc) => {
         const fnName = tc.function?.name;
         let parsedArgs = {};
         try {
@@ -1831,36 +1847,41 @@ async function callOpenRouterAgent(sysPrompt, messagesList, context = {}) {
             ? JSON.parse(tc.function.arguments || '{}')
             : (tc.function?.arguments || {});
         } catch (_) {}
-
         console.log(`>> [OpenRouter Step ${turns}] (${preferredModel}) called tool: ${fnName}`);
         const toolOutput = await executeTool(fnName, parsedArgs, context);
         trackToolSideEffects(fnName, toolOutput, toolSideEffects);
+        return { tc, fnName, toolOutput };
+      }));
 
+      for (const { tc, fnName, toolOutput } of execResults) {
+        const snippet = JSON.stringify(toolOutput).slice(0, 6000);
+        collectedToolSnippets.push(`[${fnName}]: ${snippet}`);
         messages.push({
           role: 'tool',
           tool_call_id: tc.id || `call_${turns}_${fnName}`,
           name: fnName,
-          content: JSON.stringify(toolOutput).slice(0, 12000)
+          content: snippet
         });
       }
       continue;
     }
 
-    // Handle models that emit <tool_call>...</tool_call> XML inside content text
-    const textToolCalls = parseTextToolCalls(assistantMsg.content || '');
+    const textToolCalls = turns < maxTurns ? parseTextToolCalls(assistantMsg.content || '') : [];
     if (textToolCalls.length > 0) {
-      messages.push({ role: 'assistant', content: assistantMsg.content });
-      const toolResultsText = [];
-      for (const tc of textToolCalls) {
+      const execXml = await Promise.all(textToolCalls.map(async (tc) => {
         console.log(`>> [OpenRouter XML Step ${turns}] (${preferredModel}) called tool: ${tc.name}`);
         const toolOutput = await executeTool(tc.name, tc.args, context);
         trackToolSideEffects(tc.name, toolOutput, toolSideEffects);
-        toolResultsText.push(`Tool \`${tc.name}\` result:\n${JSON.stringify(toolOutput).slice(0, 8000)}`);
-      }
-      messages.push({
-        role: 'user',
-        content: `${toolResultsText.join('\n\n')}\n\nNow provide the clean, final answer using the verified tool data above. Do NOT emit <tool_call> tags.`
-      });
+        return `Tool \`${tc.name}\` result:\n${JSON.stringify(toolOutput).slice(0, 6000)}`;
+      }));
+      collectedToolSnippets.push(...execXml);
+      messages = [
+        ...baseMessages,
+        {
+          role: 'user',
+          content: `Verified Tool Findings:\n${collectedToolSnippets.join('\n\n')}\n\nProvide the clean final answer using the verified data above. Never output XML or <tool_call> tags.`
+        }
+      ];
       continue;
     }
 
@@ -1881,22 +1902,22 @@ async function callOpenRouterAgent(sysPrompt, messagesList, context = {}) {
 
 /**
  * Autonomous Agent Loop: Invokes Gemini with Tool Declarations + Google Search,
- * dynamically fails over fast to OpenRouter `:free` Tool Agent on quota/errors (never losing tools),
- * and falls back with live search pre-grounding only as last resort.
+ * uses a 3-minute cooldown circuit breaker on 429/401/403 so failover is instant,
+ * and hands off to OpenRouter `:free` Tool Agent + pre-grounding safety net.
  */
 async function callGeminiAgent(sysPrompt, messagesList, context = {}, fallbackFn) {
   const cleanKey = (process.env.GEMINI_API_KEY || '').trim().replace(/^["']|["']$/g, '');
-  if (!cleanKey) {
+  const geminiInCooldown = Date.now() < geminiCooldownUntil;
+  if (!cleanKey || geminiInCooldown) {
     const orAgentRes = await callOpenRouterAgent(sysPrompt, messagesList, context);
     if (orAgentRes) return orAgentRes;
     if (fallbackFn) {
-      const fallbackText = stripToolMarkup(await fallbackFn(sysPrompt, messagesList));
+      const fallbackText = stripToolMarkup(await fallbackFn(sysPrompt, messagesList, { skipGemini: true }));
       return { text: fallbackText };
     }
     return { text: "Ek second rukiye Ajay, dobara try kijiye." };
   }
 
-  // Format messages into Gemini format
   const contents = [];
   for (const m of messagesList) {
     if (m.role === 'system') continue;
@@ -1929,15 +1950,14 @@ async function callGeminiAgent(sysPrompt, messagesList, context = {}, fallbackFn
     }
   };
 
-  const modelsToTry = [
+  const modelsToTry = [...new Set([
     process.env.GEMINI_MODEL,
     'gemini-3.5-flash',
-    'gemini-2.5-flash',
-    'gemini-2.0-flash'
-  ].filter(Boolean);
+    'gemini-2.5-flash'
+  ].filter(Boolean))];
 
   let turns = 0;
-  const maxTurns = 6;
+  const maxTurns = 5;
   const toolSideEffects = {};
 
   while (turns < maxTurns) {
@@ -1947,16 +1967,11 @@ async function callGeminiAgent(sysPrompt, messagesList, context = {}, fallbackFn
     let quotaOrKeyDead = false;
 
     const toolVariants = [
-      [
-        { function_declarations: FUNCTION_DECLARATIONS },
-        { googleSearch: {} }
-      ],
-      [
-        { function_declarations: FUNCTION_DECLARATIONS }
-      ]
+      [{ function_declarations: FUNCTION_DECLARATIONS }, { googleSearch: {} }],
+      [{ function_declarations: FUNCTION_DECLARATIONS }]
     ];
 
-    for (const model of [...new Set(modelsToTry)]) {
+    for (const model of modelsToTry) {
       for (const toolCfg of toolVariants) {
         try {
           const attemptPayload = { ...payload, tools: toolCfg };
@@ -1965,7 +1980,7 @@ async function callGeminiAgent(sysPrompt, messagesList, context = {}, fallbackFn
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(attemptPayload),
-            signal: AbortSignal.timeout(8500)
+            signal: AbortSignal.timeout(7000)
           });
           const data = await res.json();
           if (data.candidates && data.candidates[0]?.content) {
@@ -1975,16 +1990,12 @@ async function callGeminiAgent(sysPrompt, messagesList, context = {}, fallbackFn
             break;
           }
           if (res.status === 429 || res.status === 401 || res.status === 403) {
-            console.warn(`>> [Agent] Gemini HTTP ${res.status} — immediate OpenRouter failover`);
+            console.warn(`>> [Agent] Gemini HTTP ${res.status} — activating 3m cooldown & immediate OpenRouter failover`);
+            geminiCooldownUntil = Date.now() + 3 * 60 * 1000;
             quotaOrKeyDead = true;
             break;
           }
-          if (res.status === 404) {
-            break; // Skip second toolVariant for missing model slug
-          }
-          if (data.error) {
-            console.warn(`>> [Agent] ${model} rejected tools config: ${data.error.message?.slice(0, 120)}`);
-          }
+          if (res.status === 404) break;
         } catch (err) {
           console.warn(`>> [Agent] ${model} network error: ${err.message?.slice(0, 80)}`);
           break;
@@ -1994,7 +2005,6 @@ async function callGeminiAgent(sysPrompt, messagesList, context = {}, fallbackFn
     }
 
     if (!responseData || !responseData.parts || !responseData.parts.length) {
-      // Fail over seamlessly to OpenRouter Free Tool Agent so tools & web search keep working!
       const orAgentRes = await callOpenRouterAgent(sysPrompt, messagesList, context);
       if (orAgentRes) return orAgentRes;
 
@@ -2013,7 +2023,7 @@ async function callGeminiAgent(sysPrompt, messagesList, context = {}, fallbackFn
             ];
           } catch (_) {}
         }
-        const fallbackText = stripToolMarkup(await fallbackFn(sysPrompt, fallbackMessages));
+        const fallbackText = stripToolMarkup(await fallbackFn(sysPrompt, fallbackMessages, { skipGemini: true }));
         return { text: fallbackText || 'Ek second rukiye Ajay, dobara try kijiye.' };
       }
       return { text: "Task completed." };

@@ -1183,7 +1183,7 @@ function isSearchOrMediaRequest(messagesList) {
 }
 
 // ── DYNAMIC REQUEST-AWARE MODEL ROUTER (QUOTA PRESERVER) ────────────────────
-async function callGemini(sysPrompt, messagesList) {
+async function callGemini(sysPrompt, messagesList, opts = {}) {
   const cleanGeminiKey = (GEMINI_KEY || '').trim().replace(/^["']|["']$/g, '');
   const cleanGroqKey = (GROQ_KEY || '').trim().replace(/^["']|["']$/g, '');
   const cleanOpenRouterKey = (OPENROUTER_KEY || '').trim().replace(/^["']|["']$/g, '');
@@ -1192,9 +1192,6 @@ async function callGemini(sysPrompt, messagesList) {
   const needsSearch = isSearchOrMediaRequest(messagesList, sysPrompt);
 
   // 1. SMART QUOTA PRESERVER:
-  // If the query is normal chat, coding, brainstorming, or writing (does NOT need live Google search),
-  // Route to Groq Cloud (500+ tok/s) or OpenRouter Free Tier FIRST!
-  // This saves 100% of Google Gemini's quota so Gemini is always available for Google Search & Vision.
   if (!needsSearch && (cleanGroqKey || cleanOpenRouterKey)) {
     if (cleanGroqKey) {
       const groqModels = [
@@ -1240,8 +1237,8 @@ async function callGemini(sysPrompt, messagesList) {
             sysPrompt,
             messagesList,
             extraHeaders: {
-              'HTTP-Referer': 'https://riya.ai',
-              'X-Title': 'Riya Autonomous Stark Trinity AI'
+              'HTTP-Referer': 'https://joya.ai',
+              'X-Title': 'Joya Personal Assistant'
             }
           });
           if (openRouterText) {
@@ -1255,9 +1252,9 @@ async function callGemini(sysPrompt, messagesList) {
     }
   }
 
-  // 2. PRIMARY TIER: GOOGLE GEMINI (SPECIALIST FOR SEARCH, VISION & MULTIMODAL)
+  // 2. PRIMARY TIER: GOOGLE GEMINI (SKIPPED IF ALREADY FAILED IN AGENT LOOP)
   let lastError = null;
-  if (cleanGeminiKey) {
+  if (cleanGeminiKey && !opts.skipGemini) {
     console.log(`>> [Smart Router]: ${needsSearch ? 'Live Search/Media Query' : 'Direct Dispatch'} -> Routing to Google Gemini`);
     const contents = [];
     for (const m of messagesList) {
