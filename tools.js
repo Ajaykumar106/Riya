@@ -823,14 +823,15 @@ async function selectOpenRouterModelsForTask(messagesList = []) {
 
   const ordered = [];
   const seen = new Set();
-  for (const id of [...preferredOrder, ...liveModels.map(m => m.id)]) {
+  const skipWeak = /liquid\/|flint|scaledown/i;
+  for (const id of [...preferredOrder, ...liveModels.map(m => m.id).filter(x => !skipWeak.test(x))]) {
     if (!id || seen.has(id)) continue;
     if (liveIds.has(id) || id === 'openrouter/free') {
       seen.add(id);
       ordered.push(id);
     }
   }
-  return ordered.length ? ordered : CURATED_FREE_TOOL_MODELS;
+  return ordered.length ? ordered.slice(0, 6) : CURATED_FREE_TOOL_MODELS.slice(0, 6);
 }
 
 function lowercaseSchemaTypes(schema) {
@@ -1662,12 +1663,29 @@ async function executeTool(toolName, toolArgs, context = {}) {
   }
 }
 
+function stripToolMarkup(text = '') {
+  return String(text || '')
+    .replace(/<tool_?call>[\s\S]*?<\/tool_?call>/gi, '')
+    .replace(/<tool_?call>[\s\S]*$/gi, '')
+    .replace(/<think>[\s\S]*?<\/think>/gi, '')
+    .trim();
+}
+
+const TOOL_NAME_ALIASES = (() => {
+  const map = {};
+  for (const fn of FUNCTION_DECLARATIONS) {
+    map[fn.name.toLowerCase()] = fn.name;
+    map[fn.name.replace(/_/g, '').toLowerCase()] = fn.name;
+  }
+  return map;
+})();
+
 /**
- * Parse XML/JSON text-emitted tool calls (fallback for open models that emit <tool_call>...</tool_call> in content).
+ * Parse XML/JSON text-emitted tool calls (fallback for open models that emit <tool_call> or <toolcall> in content).
  */
 function parseTextToolCalls(content = '') {
   const calls = [];
-  const matches = [...String(content).matchAll(/<tool_call>([\s\S]*?)<\/tool_call>/gi)];
+  const matches = [...String(content).matchAll(/<tool_?call>([\s\S]*?)<\/tool_?call>/gi)];
   for (const m of matches) {
     const inner = (m[1] || '').trim();
     if (!inner) continue;
@@ -1675,8 +1693,9 @@ function parseTextToolCalls(content = '') {
       try {
         const obj = JSON.parse(inner);
         if (obj.name) {
+          const resolved = TOOL_NAME_ALIASES[obj.name.trim().toLowerCase()] || TOOL_NAME_ALIASES[obj.name.trim().replace(/_/g, '').toLowerCase()] || obj.name.trim();
           calls.push({
-            name: obj.name.trim(),
+            name: resolved,
             args: typeof obj.arguments === 'string' ? JSON.parse(obj.arguments || '{}') : (obj.arguments || obj.args || {})
           });
           continue;
@@ -1685,9 +1704,10 @@ function parseTextToolCalls(content = '') {
     }
     const fnNameMatch = inner.match(/^([a-zA-Z0-9_]+)/);
     if (fnNameMatch) {
-      const fnName = fnNameMatch[1].trim();
+      const rawName = fnNameMatch[1].trim();
+      const fnName = TOOL_NAME_ALIASES[rawName.toLowerCase()] || TOOL_NAME_ALIASES[rawName.replace(/_/g, '').toLowerCase()] || rawName;
       const args = {};
-      const argPairs = [...inner.matchAll(/<arg_key>([\s\S]*?)<\/arg_key>\s*<arg_value>([\s\S]*?)<\/arg_value>/gi)];
+      const argPairs = [...inner.matchAll(/<arg_?key>([\s\S]*?)<\/arg_?key>\s*<arg_?value>([\s\S]*?)<\/arg_?value>/gi)];
       for (const ap of argPairs) {
         const k = ap[1].trim();
         let v = ap[2].trim();
@@ -1766,7 +1786,7 @@ async function callOpenRouterAgent(sysPrompt, messagesList, context = {}) {
             temperature: parseFloat(process.env.TEMPERATURE || '0.35'),
             max_tokens: parseInt(process.env.MAX_OUTPUT_TOKENS || '4096', 10)
           }),
-          signal: AbortSignal.timeout(22000)
+          signal: AbortSignal.timeout(14000)
         });
         if (!res.ok) {
           const errTxt = await res.text().catch(() => '');
@@ -1845,10 +1865,7 @@ async function callOpenRouterAgent(sysPrompt, messagesList, context = {}) {
     }
 
     if (assistantMsg.content) {
-      const cleanedFinal = assistantMsg.content
-        .replace(/<tool_call>[\s\S]*?<\/tool_call>/gi, '')
-        .replace(/<think>[\s\S]*?<\/think>/gi, '')
-        .trim();
+      const cleanedFinal = stripToolMarkup(assistantMsg.content);
       if (cleanedFinal) {
         return {
           text: cleanedFinal,
@@ -1864,8 +1881,8 @@ async function callOpenRouterAgent(sysPrompt, messagesList, context = {}) {
 
 /**
  * Autonomous Agent Loop: Invokes Gemini with Tool Declarations + Google Search,
- * dynamically fails over to OpenRouter `:free` Tool Agent on quota/errors (never losing tools),
- * and falls back to plain multi-provider chain only as last resort.
+ * dynamically fails over fast to OpenRouter `:free` Tool Agent on quota/errors (never losing tools),
+ * and falls back with live search pre-grounding only as last resort.
  */
 async function callGeminiAgent(sysPrompt, messagesList, context = {}, fallbackFn) {
   const cleanKey = (process.env.GEMINI_API_KEY || '').trim().replace(/^["']|["']$/g, '');
@@ -1873,10 +1890,10 @@ async function callGeminiAgent(sysPrompt, messagesList, context = {}, fallbackFn
     const orAgentRes = await callOpenRouterAgent(sysPrompt, messagesList, context);
     if (orAgentRes) return orAgentRes;
     if (fallbackFn) {
-      const fallbackText = await fallbackFn(sysPrompt, messagesList);
+      const fallbackText = stripToolMarkup(await fallbackFn(sysPrompt, messagesList));
       return { text: fallbackText };
     }
-    return { text: "Please try again in a moment." };
+    return { text: "Ek second rukiye Ajay, dobara try kijiye." };
   }
 
   // Format messages into Gemini format
@@ -1894,7 +1911,7 @@ async function callGeminiAgent(sysPrompt, messagesList, context = {}, fallbackFn
   }
 
   if (!contents.length) {
-    contents.push({ role: 'user', parts: [{ text: 'Hello Riya' }] });
+    contents.push({ role: 'user', parts: [{ text: 'Hello Joya' }] });
   }
 
   const payload = {
@@ -1914,13 +1931,9 @@ async function callGeminiAgent(sysPrompt, messagesList, context = {}, fallbackFn
 
   const modelsToTry = [
     process.env.GEMINI_MODEL,
-    'gemini-4-hydrogen',
-    'gemini-4-argon',
-    'gemini-3.8-flash',
     'gemini-3.5-flash',
     'gemini-2.5-flash',
-    'gemini-2.0-flash',
-    'gemini-1.5-flash'
+    'gemini-2.0-flash'
   ].filter(Boolean);
 
   let turns = 0;
@@ -1931,9 +1944,8 @@ async function callGeminiAgent(sysPrompt, messagesList, context = {}, fallbackFn
     turns++;
     let responseData = null;
     let usedModel = '';
+    let quotaOrKeyDead = false;
 
-    // Try each model; if a model rejects the tools combination,
-    // fall back to function_declarations only (without googleSearch).
     const toolVariants = [
       [
         { function_declarations: FUNCTION_DECLARATIONS },
@@ -1944,7 +1956,7 @@ async function callGeminiAgent(sysPrompt, messagesList, context = {}, fallbackFn
       ]
     ];
 
-    for (const model of modelsToTry) {
+    for (const model of [...new Set(modelsToTry)]) {
       for (const toolCfg of toolVariants) {
         try {
           const attemptPayload = { ...payload, tools: toolCfg };
@@ -1953,7 +1965,7 @@ async function callGeminiAgent(sysPrompt, messagesList, context = {}, fallbackFn
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(attemptPayload),
-            signal: AbortSignal.timeout(25000)
+            signal: AbortSignal.timeout(8500)
           });
           const data = await res.json();
           if (data.candidates && data.candidates[0]?.content) {
@@ -1962,14 +1974,23 @@ async function callGeminiAgent(sysPrompt, messagesList, context = {}, fallbackFn
             payload.tools = toolCfg;
             break;
           }
+          if (res.status === 429 || res.status === 401 || res.status === 403) {
+            console.warn(`>> [Agent] Gemini HTTP ${res.status} — immediate OpenRouter failover`);
+            quotaOrKeyDead = true;
+            break;
+          }
+          if (res.status === 404) {
+            break; // Skip second toolVariant for missing model slug
+          }
           if (data.error) {
             console.warn(`>> [Agent] ${model} rejected tools config: ${data.error.message?.slice(0, 120)}`);
           }
         } catch (err) {
           console.warn(`>> [Agent] ${model} network error: ${err.message?.slice(0, 80)}`);
+          break;
         }
       }
-      if (responseData) break;
+      if (responseData || quotaOrKeyDead) break;
     }
 
     if (!responseData || !responseData.parts || !responseData.parts.length) {
@@ -1978,8 +1999,22 @@ async function callGeminiAgent(sysPrompt, messagesList, context = {}, fallbackFn
       if (orAgentRes) return orAgentRes;
 
       if (fallbackFn) {
-        const fallbackText = await fallbackFn(sysPrompt, messagesList);
-        return { text: fallbackText };
+        const lastUserText = (messagesList[messagesList.length - 1]?.content || '').trim();
+        let fallbackMessages = messagesList;
+        if (/(latest|today|aaj|results|stock|price|news|2026|2027|release|weather|gdp|score|company|profit|revenue)/i.test(lastUserText)) {
+          try {
+            const liveSearch = await searchWebLive(lastUserText, 'news');
+            fallbackMessages = [
+              ...messagesList.slice(0, -1),
+              {
+                role: 'user',
+                content: `${lastUserText}\n\n[VERIFIED LIVE WEB DATA]:\n${JSON.stringify(liveSearch).slice(0, 5000)}\n\nAnswer cleanly using the live data above. Never output XML or tool tags.`
+              }
+            ];
+          } catch (_) {}
+        }
+        const fallbackText = stripToolMarkup(await fallbackFn(sysPrompt, fallbackMessages));
+        return { text: fallbackText || 'Ek second rukiye Ajay, dobara try kijiye.' };
       }
       return { text: "Task completed." };
     }
@@ -2041,6 +2076,7 @@ module.exports = {
   callGeminiAgent,
   callOpenRouterAgent,
   parseTextToolCalls,
+  stripToolMarkup,
   getOpenRouterFreeModels,
   searchWebLive,
   searchWebImages,

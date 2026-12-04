@@ -1,7 +1,7 @@
 const assert = require('assert');
 const { profileTarget, synthesizeNotebook } = require('./intel');
 const { generateDocxBuffer, generateXlsxBuffer } = require('./docgen');
-const { getOpenRouterFreeModels, parseTextToolCalls, searchWebLive, searchWebImages, executeTool, FUNCTION_DECLARATIONS } = require('./tools');
+const { getOpenRouterFreeModels, parseTextToolCalls, stripToolMarkup, searchWebLive, searchWebImages, executeTool, FUNCTION_DECLARATIONS } = require('./tools');
 const { generatePdfBuffer } = require('./server');
 
 async function runTests() {
@@ -91,7 +91,12 @@ async function runTests() {
   assert.strictEqual(parsedXmlCalls.length, 1);
   assert.strictEqual(parsedXmlCalls[0].name, 'web_search');
   assert.strictEqual(parsedXmlCalls[0].args.query, 'ISS telemetry');
-  console.log(`[PASS] ✅ OpenRouter Free Fleet: Discovered ${freeModels.length} tool-capable free models | ${toolNames.length} tools | XML tool parser OK`);
+
+  const noUnderscoreCalls = parseTextToolCalls('<toolcall>websearch<argkey>query</argkey><argvalue>Tata Motors</argvalue></toolcall>');
+  assert.strictEqual(noUnderscoreCalls.length, 1);
+  assert.strictEqual(noUnderscoreCalls[0].name, 'web_search');
+  assert.strictEqual(stripToolMarkup('Test.<toolcall>websearch</toolcall>'), 'Test.');
+  console.log(`[PASS] ✅ OpenRouter Free Fleet: Discovered ${freeModels.length} tool-capable free models | ${toolNames.length} tools | XML/Markup guard OK`);
 
   // 7. Test Live Web Search, World Data, Real Image Search & GodEye Telemetry Feeds
   console.log("--- 7. Testing Live Web Search, World Data, Real Images & GodEye Live Feeds ---");

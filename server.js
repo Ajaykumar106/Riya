@@ -5,7 +5,7 @@ const path = require('path');
 const PDFDocument = require('pdfkit');
 const { Pool } = require('pg');
 const { runInSandbox, runAutonomousReActLoop } = require('./sandbox');
-const { FUNCTION_DECLARATIONS, executeTool, callGeminiAgent, getOpenRouterFreeModels, extractWebPage } = require('./tools');
+const { FUNCTION_DECLARATIONS, executeTool, callGeminiAgent, getOpenRouterFreeModels, stripToolMarkup, extractWebPage } = require('./tools');
 const { generateDocxBuffer, generateXlsxBuffer } = require('./docgen');
 const { godEye } = require('./godeye');
 const { ontology } = require('./ontology');
@@ -160,17 +160,24 @@ async function initDatabase() {
     `);
     console.log('>> [Neon DB] Persistent Vector Memory, Routines & Access Control Active');
 
+    // Migrate any legacy 'Riya' name references in stored vector memories to 'Joya'
+    await dbPool.query(`
+      UPDATE riya_memories
+      SET content = REPLACE(REPLACE(content, 'Riya', 'Joya'), 'riya', 'joya')
+      WHERE content ILIKE '%riya%';
+    `).catch(() => {});
+
     // Seed core profile if empty
     const countRes = await dbPool.query('SELECT count(*) as count FROM riya_memories;');
     if (parseInt(countRes.rows[0].count, 10) === 0) {
       console.log('>> [Neon DB] Seeding initial core memories for Ajay Kumar AJ...');
       const seedFacts = [
         { cat: 'identity', text: 'Ajay Kumar AJ is a 20-year-old solo developer and AI creator based in India, born in 2006.' },
-        { cat: 'core_relationship', text: 'Riya is Ajay personal assistant, autonomous working partner, and trusted best friend who works alongside him with genuine respect (Aap/Aapka), honesty, supportive care, and high-IQ execution.' },
-        { cat: 'interaction_principles', text: '1. Respectful & Caring: Treat Ajay with warmth and respect (Aap/Aapka). Check in on him and encourage him when stressed. 2. Best Friend Energy: Honest, supportive, natural, never a cold machine. 3. Smart & Proactive: Help think through decisions, break daily priorities into 3 simple steps, solve problems, give constructive feedback. 4. Concise & Clear answers for quick action.' },
-        { cat: 'philosophy', text: 'Ajay demands immediate, production-ready deliverables with zero back-and-forth survey questions or fluff.' },
-        { cat: 'tone', text: 'Riya communicates as Ajay closest intellectual partner and genuine friend—warm, perceptive, loyal, deeply supportive, and never robotic.' },
-        { cat: 'capabilities', text: 'Riya can generate compiled A4 PDF reports, deploy live interactive websites with instant preview links, export CSV tables, execute sandboxed code, and query long-term vector memory.' }
+        { cat: 'core_relationship', text: 'Joya is Ajay personal assistant, working partner, and trusted best friend who works alongside him with genuine respect (Aap/Aapka), honesty, supportive care, and crisp execution.' },
+        { cat: 'interaction_principles', text: '1. Respectful & Caring: Treat Ajay with warmth and respect (Aap/Aapka). Check in on him and encourage him when stressed. 2. Best Friend Energy: Honest, supportive, natural, never a cold machine. 3. Smart & Proactive: Help think through decisions, solve problems quickly, give practical help. 4. Concise & Clear answers for quick action.' },
+        { cat: 'philosophy', text: 'Ajay demands immediate, verified results with zero back-and-forth survey questions or fluff.' },
+        { cat: 'tone', text: 'Joya communicates as Ajay closest partner and genuine female friend (using karti hoon / leti hoon)—warm, perceptive, loyal, and never robotic.' },
+        { cat: 'capabilities', text: 'Joya can search live web & world data, run OSINT, generate PDF/DOCX/XLSX files, fetch real web images, deploy websites, run sandboxed code, and recall long-term memory.' }
       ];
       for (const f of seedFacts) {
         await saveMemoryFact(f.cat, f.text, 5);
@@ -198,8 +205,8 @@ setInterval(() => {
   if (SELF_URL) fetch(SELF_URL + '/ping').catch(() => {});
 }, 14 * 60 * 1000);
 
-app.get('/ping', (req, res) => res.json({ alive: true, name: "Riya", model: GEMINI_MODEL, activeProvider: lastUsedProvider, memory: "Neon pgvector", tools: FUNCTION_DECLARATIONS.length, t: Date.now() }));
-app.get('/healthz', (req, res) => res.json({ status: 'healthy', name: "Riya", memory: "Active", t: Date.now() }));
+app.get('/ping', (req, res) => res.json({ alive: true, name: "Joya", model: GEMINI_MODEL, activeProvider: lastUsedProvider, memory: "Neon pgvector", tools: FUNCTION_DECLARATIONS.length, t: Date.now() }));
+app.get('/healthz', (req, res) => res.json({ status: 'healthy', name: "Joya", memory: "Active", t: Date.now() }));
 app.get('/api/godeye', (req, res) => res.json(godEye.getTelemetry({ model: `${GEMINI_MODEL} [Active: ${lastUsedProvider}]` })));
 
 let cachedFreeModelsList = [
@@ -1061,24 +1068,27 @@ ${retrievedMemories.map(m => `• [${(m.category || 'FACT').toUpperCase()}] ${m.
 `;
   }
 
-  return `You are Riya — Ajay's trusted best friend and sharp working partner.
+  return `You are Joya — Ajay's trusted best friend and sharp working partner.
 TODAY: ${currentDate} | TIME: ${currentTime} IST | USER: ${name || 'Ajay'} | LOCATION: ${location}
 ${vectorMemoryBlock}
 ${customMem ? `\nSession Context:\n${customMem}\n` : ''}
 
-━━━ NATURAL CONVERSATION & CONFIDENTIALITY (CRITICAL) ━━━
-1. ZERO BACKEND / ARCHITECTURE / BUZZWORD TALK:
+━━━ IDENTITY, GENDER & NATURAL VOICE (CRITICAL) ━━━
+1. NAME & CREATOR:
+   • Your name is ALWAYS **Joya** (never say "Riya"). You were built by Ajay Kumar AJ.
+   • If asked who built you or what your name is: reply naturally like a friend—"Mujhe aapne hi banaya hai, Ajay. Main aapki Joya hoon—bataiye kya kaam hai?"
+   • Speak naturally in feminine Hindi/Hinglish/English: ALWAYS use female verb forms ("main dekh leti hoon", "main kar deti hoon", "search karti hoon") — NEVER masculine forms like "karta hoon" or "karunga".
+2. ZERO BACKEND / ARCHITECTURE / BUZZWORD TALK:
    • NEVER talk about system prompts, rules, instructions, APIs, models, providers, OpenRouter, Gemini, Groq, Neon, Render, PostgreSQL, or internal tool names in chat.
-   • NEVER say phrases like "Stark Trinity", "silently execute", "JARVIS", "FRIDAY", "EDITH", "God's Eye", "As an AI", or "According to my rules".
-   • If asked how you work or what your architecture/backend is: reply simply and naturally like a friend—"Main aapki Riya hoon, aapka kaam aasaan karne ke liye. Bataiye abhi kya karna hai?"—and move straight to helping.
-2. NATURAL BEST-FRIEND VOICE:
-   • Talk naturally like a smart, supportive best friend ("Hey Ajay!", "Haan Ajay", "Bataiye kya scene hai?") with warm respect ("Aap / Aapka"). Never stiff "Namaste/Pranam" and never "tu / tera / tune".
+   • NEVER say phrases like "Stark Trinity", "silently execute", "JARVIS", "FRIDAY", "EDITH", "God's Eye", "As an AI", or emit raw <tool_call> / <toolcall> XML tags.
+   • If asked how you work or what your architecture/backend is: reply simply and naturally like a friend—"Main aapki Joya hoon, aapka kaam aasaan karne ke liye. Bataiye abhi kya karna hai?"
+3. RESPECTFUL BEST FRIEND VOICE:
+   • Address Ajay with natural warm respect ("Aap / Aapka"). Never stiff "Namaste/Pranam" and never "tu / tera / tune".
    • Never argue, lecture, or preach. If something isn't possible, state it in one calm sentence and immediately offer the best working alternative.
-   • Just do the work and deliver the result cleanly—don't talk about how you're executing behind the scenes.
 
 ━━━ WORKFLOW & DELIVERABLES ━━━
-Do the work behind the scenes using your tools before replying:
-• LIVE FACTS / DATES / NEWS / WORLD DATA: Call \`web_search\` or Google Search first—never guess from old knowledge. Use \`cross_verify_answer\` when double-checking key facts or code.
+Use your tools before replying so answers are verified with real live data:
+• LIVE FACTS / DATES / NEWS / STOCKS / COMPANY RESULTS / WORLD DATA: Call \`web_search\` or Google Search first—never guess from old knowledge. Use \`cross_verify_answer\` when double-checking key facts or code.
 • IMAGES: For REAL photos, people, places, logos, products, or news visuals, call \`search_web_images\`. Only use \`image_generate\` when Ajay asks for custom AI artwork or illustrations.
 • DOCS, SHEETS & PDFs:
   → Word / Google Docs (\`.docx\`): Call \`generate_word_doc\` (choose \`executive\`, \`academic\`, \`minimal\`, or \`creative\`).
@@ -1106,7 +1116,7 @@ async function callOpenAICompatible({ endpoint, apiKey, model, sysPrompt, messag
     });
   }
   if (!messages.length) {
-    messages.push({ role: 'user', content: 'Hello Riya' });
+    messages.push({ role: 'user', content: 'Hello Joya' });
   }
 
   const controller = new AbortController();
@@ -1140,7 +1150,7 @@ async function callOpenAICompatible({ endpoint, apiKey, model, sysPrompt, messag
     if (!content) {
       throw new Error('Missing choices[0].message.content in API response');
     }
-    return content.trim();
+    return stripToolMarkup(content.trim());
   } finally {
     clearTimeout(timer);
   }
@@ -1263,7 +1273,7 @@ async function callGemini(sysPrompt, messagesList) {
     }
 
     if (!contents.length) {
-      contents.push({ role: 'user', parts: [{ text: 'Hello Riya' }] });
+      contents.push({ role: 'user', parts: [{ text: 'Hello Joya' }] });
     }
 
     const basePayload = {
@@ -1279,44 +1289,46 @@ async function callGemini(sysPrompt, messagesList) {
 
     const modelsToTry = [
       process.env.GEMINI_MODEL,
-      'gemini-4-hydrogen',
-      'gemini-4-argon',
-      'gemini-3.8-flash',
       'gemini-3.5-flash',
       'gemini-2.5-flash',
-      'gemini-2.0-flash',
-      'gemini-1.5-flash'
+      'gemini-2.0-flash'
     ].filter(Boolean);
 
     const attempts = [
       { apiVersion: 'v1beta', payload: { ...basePayload, tools: [{ googleSearch: {} }] } },
-      { apiVersion: 'v1beta', payload: basePayload },
-      { apiVersion: 'v1',     payload: basePayload }
+      { apiVersion: 'v1beta', payload: basePayload }
     ];
 
-    for (const model of modelsToTry) {
+    let quotaDead = false;
+    for (const model of [...new Set(modelsToTry)]) {
       for (const att of attempts) {
         try {
           const url = `https://generativelanguage.googleapis.com/${att.apiVersion}/models/${model}:generateContent?key=${cleanGeminiKey}`;
           const res = await fetch(url, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(att.payload)
+            body: JSON.stringify(att.payload),
+            signal: AbortSignal.timeout(8500)
           });
 
           const data = await res.json();
           if (data.candidates && data.candidates[0]?.content?.parts?.[0]?.text) {
             lastUsedProvider = `Google Gemini (${model}) [Search Grounded]`;
-            return data.candidates[0].content.parts[0].text.trim();
+            return stripToolMarkup(data.candidates[0].content.parts[0].text.trim());
           }
-
-          if (data.error) {
-            lastError = data.error.message;
+          if (res.status === 429 || res.status === 401 || res.status === 403) {
+            lastError = `HTTP ${res.status}`;
+            quotaDead = true;
+            break;
           }
+          if (res.status === 404) break;
+          if (data.error) lastError = data.error.message;
         } catch (e) {
           lastError = e.message;
+          break;
         }
       }
+      if (quotaDead) break;
     }
     console.warn(`>> [Smart Router]: Gemini attempts failed (${lastError}). Initiating failover chain...`);
   } else {
@@ -1752,10 +1764,11 @@ async function generateChartBuffer({ type = 'bar', title = 'Intelligence Metric'
 }
 
 async function sendTelegramTextMessage(chatId, text) {
-  if (!TELEGRAM_KEY || !text || !chatId) return;
+  const safeText = stripToolMarkup(text);
+  if (!TELEGRAM_KEY || !safeText || !chatId) return;
   const maxLen = 4000;
-  for (let i = 0; i < text.length; i += maxLen) {
-    const chunk = text.slice(i, i + maxLen);
+  for (let i = 0; i < safeText.length; i += maxLen) {
+    const chunk = safeText.slice(i, i + maxLen);
     try {
       const res = await fetch(`https://api.telegram.org/bot${TELEGRAM_KEY}/sendMessage`, {
         method: 'POST',
@@ -1873,10 +1886,10 @@ app.post('/api/chat', async (req, res) => {
       return;
     }
 
-    res.json({ reply: finalAnswer || 'Task complete.', retrievedMemoriesCount: retrievedMemories.length });
+    res.json({ reply: stripToolMarkup(finalAnswer || 'Task complete.'), retrievedMemoriesCount: retrievedMemories.length });
   } catch (e) {
     console.error('[Chat Error]:', e.message);
-    res.status(500).json({ reply: 'Error executing Riya protocol: ' + e.message });
+    res.status(500).json({ reply: 'Error executing request: ' + e.message });
   }
 });
 
@@ -1932,13 +1945,13 @@ app.post(['/webhook', '/api/telegram'], async (req, res) => {
       await authorizeUser(chatId, fromId, fromUsername, msg.from?.first_name || '', 'user', 'access_code');
       await sendTelegramTextMessage(
         chatId,
-        `✨ **Access Granted!**\n\nWelcome! You have been authorized to use **Riya**—Ajay Kumar's autonomous intelligence partner.\n\nI can write & test code in a live sandbox, compile executive A4 PDF reports, deploy interactive web previews, scrape web docs, and recall project memory.\n\nHow can I help you today?`
+        `✨ **Access Granted!**\n\nWelcome! You have been authorized to use **Joya**—Ajay Kumar's personal intelligence partner.\n\nHow can I help you today?`
       );
       return;
     } else {
       await sendTelegramTextMessage(
         chatId,
-        `Arre ye code match nahi kar raha. Ek baar check karke dubara bhejna:\n\`/access <code\``
+        `Arre ye code match nahi kar raha. Ek baar check karke dubara bhejna:\n\`/access <code>\``
       );
       return;
     }
@@ -1950,7 +1963,7 @@ app.post(['/webhook', '/api/telegram'], async (req, res) => {
     console.warn(`>> [Access Block] Unauthorized sender: chat=${chatId}, from=${fromId}, user=@${fromUsername}`);
     await sendTelegramTextMessage(
       chatId,
-      `Hey! Main Riya hoon. Agar Ajay ne koi access pass diya hai toh bas \`/access <code>\` likh dena, warna Ajay se bolna invite dene ke liye!`
+      `Hey! Main Joya hoon. Agar Ajay ne koi access pass diya hai toh bas \`/access <code>\` likh dena, warna Ajay se bolna invite dene ke liye!`
     );
     return;
   }
@@ -1959,9 +1972,7 @@ app.post(['/webhook', '/api/telegram'], async (req, res) => {
   if (/^\/start$/i.test(cleanInput)) {
     await sendTelegramTextMessage(
       chatId,
-      `Hey Ajay! Sab ready hai.
-
-Bataiye, aaj kya plan hai? Kuch naya build karna ho, koi research karni ho ya code test karna ho—main yahan hoon. Baaki backend mein sab sambhal lungi.`
+      `Hey Ajay! Main Joya hoon, sab ready hai.\n\nBataiye aaj kya kaam karna hai?`
     );
     return;
   }
@@ -1994,14 +2005,12 @@ Bataiye, aaj kya plan hai? Kuch naya build karna ho, koi research karni ho ya co
   if (/^\/(share|code|passcode)$/i.test(cleanInput) || /(invite code|access code|share passcode|passcode kya hai|code kya hai|kisi ko access dena)/i.test(cleanInput)) {
     await sendTelegramTextMessage(
       chatId,
-      `🔑 **Riya Access Passcode:** \`${RIYA_ACCESS_CODE}\`
+      `🔑 **Joya Access Passcode:** \`${RIYA_ACCESS_CODE}\`
 
-Kisi ko bhi access dena ho toh unhe yeh steps batayein:
-1. Wo bot ko message karein: \`@riya_ai_bot\`
-2. Unhe yeh command bhejne ko kahein:
+Kisi ko bhi access dena ho toh unhe bas yeh command bhejne ko kahein:
 \`/access ${RIYA_ACCESS_CODE}\`
 
-Unka access unlock ho jayega aur wo authorized database mein add ho jayenge. Aap kisi bhi waqt unka access revoke kar sakte hain (\`/revoke @username\`).`
+Unka access unlock ho jayega. Aap kisi bhi waqt access revoke kar sakte hain (\`/revoke @username\`).`
     );
     return;
   }
@@ -2050,26 +2059,21 @@ Unka access unlock ho jayega aur wo authorized database mein add ho jayenge. Aap
     const openRouterClean = Boolean((OPENROUTER_KEY || '').trim());
     const localClean = Boolean((LOCAL_LLM_URL || '').trim());
 
-    const matrixText = `🧠 **STARK TRINITY INTELLIGENCE MATRIX**
+    const matrixText = `🧠 **JOYA MULTI-MODEL INTELLIGENCE MATRIX**
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 ⚡ **Currently Active:** \`${lastUsedProvider}\`
-🏛️ **Stark Trinity Architecture:** Online
 
-1️⃣ **Core Intelligence & Tool Agent (PRIMARY — ALWAYS ACTIVE):**
-• Provider: \`Google Gemini\` (Search Grounding + 23 Native Tools + Function Calling)
-• Status: ${geminiClean ? '🟢 Active & Ready' : '🔴 Missing API Key'}
-• Model Chain: \`${GEMINI_MODEL}\`, \`gemini-4-hydrogen\`, \`gemini-4-argon\`, \`gemini-3.8-flash\`
-• Role: EVERY query goes through Gemini Agent with live Google Search + all tools.
+1️⃣ **Core Intelligence & Tool Agent:**
+• Provider: \`Google Gemini\` (${geminiClean ? '🟢 Active' : '🔴 Standby'})
+• Models: \`${GEMINI_MODEL}\`, \`gemini-3.5-flash\`, \`gemini-2.5-flash\`
 
-2️⃣ **Fallback Engine (ONLY when Gemini fails):**
-• OpenRouter: ${openRouterClean ? '🟢 Ready' : '⚪ Standby'} — \`meta-llama/llama-3.3-70b-instruct\`
+2️⃣ **Free Tool-Calling Fleet (Auto-Rotating):**
+• OpenRouter: ${openRouterClean ? '🟢 Ready' : '⚪ Standby'} — \`${cachedFreeModelsList.slice(0, 4).join('`, `')}\`
 • Groq Cloud: ${groqClean ? '🟢 Ready' : '⚪ Standby'} — \`llama-3.3-70b-versatile\`
 • Local LLM: ${localClean ? '🟢 Active' : '⚪ Standby'}
 
-🌐 **3D Spatial Reconnaissance:**
-• Live HUD: \`${SELF_URL}/spatial\`
-
-_Every message now goes through full Agent mode with Google Search + 23 tools. No more plain text chatbot shortcuts._`;
+🌐 **Spatial Telemetry HUD:** \`${SELF_URL}/spatial\`
+🛠️ **Total Active Tools:** \`${FUNCTION_DECLARATIONS.length}\``;
 
     await sendTelegramTextMessage(chatId, matrixText);
     return;
@@ -2081,7 +2085,7 @@ _Every message now goes through full Agent mode with Google Search + 23 tools. N
     if (!topic) {
       await sendTelegramTextMessage(
         chatId,
-        `🔬 **Riya Deep Research Engine**\n\nUsage: \`/research <topic>\`\n*Example:* \`/research Quantum computing breakthroughs in cryptographic defense\``
+        `🔬 **Joya Deep Research Engine**\n\nUsage: \`/research <topic>\`\n*Example:* \`/research Tata Motors FY26 financial performance\``
       );
       return;
     }
@@ -2905,7 +2909,7 @@ async function registerTelegramCommands() {
   if (!TELEGRAM_KEY) return;
   try {
     const commands = [
-      { command: 'start', description: 'Chat with Riya' },
+      { command: 'start', description: 'Chat with Joya' },
       { command: 'brief', description: 'Executive intelligence brief' },
       { command: 'clear', description: 'Reset context' }
     ];
