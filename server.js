@@ -1102,7 +1102,7 @@ Use your tools before replying so answers are verified with real live data:
 }
 
 // ── OPENAI-COMPATIBLE CHAT ENGINE (GROQ CLOUD, OPENROUTER, LOCAL LLM) ────────
-async function callOpenAICompatible({ endpoint, apiKey, model, sysPrompt, messagesList, extraHeaders = {}, timeoutMs = 20000 }) {
+async function callOpenAICompatible({ endpoint, apiKey, model, sysPrompt, messagesList, extraHeaders = {}, timeoutMs = 10000 }) {
   const messages = [];
   if (sysPrompt) {
     messages.push({ role: 'system', content: sysPrompt });

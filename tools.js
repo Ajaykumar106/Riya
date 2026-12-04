@@ -770,8 +770,14 @@ async function getOpenRouterFreeModels(forceRefresh = false) {
     const res = await fetch('https://openrouter.ai/api/v1/models', { signal: AbortSignal.timeout(8000) });
     if (res.ok) {
       const data = await res.json();
+      const skipWeak = /liquid\/|flint|scaledown|^~/i;
+      const priorityRank = (id) => {
+        const idx = CURATED_FREE_TOOL_MODELS.indexOf(id);
+        return idx === -1 ? 99 : idx;
+      };
       const live = (data.data || [])
-        .filter(m => (m.id.endsWith(':free') || m.id === 'openrouter/free') && (m.supported_parameters || []).includes('tools'))
+        .filter(m => (m.id.endsWith(':free') || m.id === 'openrouter/free') && (m.supported_parameters || []).includes('tools') && !skipWeak.test(m.id))
+        .sort((a, b) => priorityRank(a.id) - priorityRank(b.id))
         .map(m => ({
           id: m.id,
           ctx: m.context_length || 32000,
@@ -1895,6 +1901,39 @@ async function callOpenRouterAgent(sysPrompt, messagesList, context = {}) {
         };
       }
     }
+  }
+
+  // If tool snippets were already collected before deadline, synthesize with OpenRouter/Groq once without tools instead of discarding data
+  if (collectedToolSnippets.length > 0) {
+    try {
+      const synthMessages = [
+        ...baseMessages,
+        {
+          role: 'user',
+          content: `Live Verified Tool Results:\n${collectedToolSnippets.join('\n\n')}\n\nSummarize the clear final answer directly using this verified data. Do NOT emit XML or tool tags.`
+        }
+      ];
+      for (const synthModel of ['openrouter/free', 'google/gemma-4-31b-it:free', 'nvidia/nemotron-3.5-lightning:free']) {
+        try {
+          const sRes = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'Authorization': `Bearer ${cleanOpenRouterKey}`,
+              'HTTP-Referer': 'https://joya.ai',
+              'X-Title': 'Joya Personal Assistant'
+            },
+            body: JSON.stringify({ model: synthModel, messages: synthMessages, temperature: 0.35, max_tokens: 2048 }),
+            signal: AbortSignal.timeout(10000)
+          });
+          if (sRes.ok) {
+            const sd = await sRes.json();
+            const txt = stripToolMarkup(sd?.choices?.[0]?.message?.content || '');
+            if (txt) return { text: txt, sideEffects: toolSideEffects, provider: `OpenRouter (${synthModel})` };
+          }
+        } catch (_) {}
+      }
+    } catch (_) {}
   }
 
   return null;
