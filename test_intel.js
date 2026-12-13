@@ -2,7 +2,8 @@ const assert = require('assert');
 const { profileTarget, synthesizeNotebook } = require('./intel');
 const { generateDocxBuffer, generateXlsxBuffer } = require('./docgen');
 const { getOpenRouterFreeModels, parseTextToolCalls, stripToolMarkup, searchWebLive, searchWebImages, executeTool, FUNCTION_DECLARATIONS } = require('./tools');
-const { generatePdfBuffer } = require('./server');
+const { generatePdfBuffer, app } = require('./server');
+const { fetchWorldTelemetry, renderConsoleHtml } = require('./console');
 
 async function runTests() {
   console.log("========================================================");
@@ -110,6 +111,45 @@ async function runTests() {
   const satTelemetry = await executeTool('gods_eye_live_intel', { layer: 'satellites', location: 'Global' });
   assert(satTelemetry.liveData && (satTelemetry.liveData.latitude !== undefined || satTelemetry.liveData.status));
   console.log(`[PASS] ✅ Live World Data & OSINT: Entity "${entityProfile.entity}" (${entityProfile.recentHeadlines.length} headlines), WorldBank=${Boolean(webRes.worldData)}, Image=${realImgs[0].source}, ISS=${satTelemetry.liveData.latitude ?? 'online'}`);
+
+  // 8. Test Tactical Web Console, World Telemetry & Priority Custom Rules Endpoints
+  console.log("--- 8. Testing Tactical Console UI, Live Telemetry & Custom Rules API ---");
+  const consoleHtml = renderConsoleHtml({ selfUrl: 'http://127.0.0.1', toolsCount: toolNames.length });
+  assert(consoleHtml.includes('JOYA // TACTICAL INTELLIGENCE CONSOLE'));
+  assert(consoleHtml.includes('radarCanvas'));
+  const wt = await fetchWorldTelemetry({ godEyeTelemetry: { status: 'healthy' }, ontologyGraph: { nodes: [1], edges: [] } });
+  assert(wt.timestamp && (wt.iss || wt.quakes?.events?.length > 0 || wt.weather?.length > 0));
+
+  const srv = app.listen(0);
+  const port = srv.address().port;
+  try {
+    const base = `http://127.0.0.1:${port}`;
+    const cRes = await fetch(`${base}/console`);
+    assert.strictEqual(cRes.status, 200);
+    const addRes = await fetch(`${base}/api/rules`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ rule: 'Verify every numeric claim with primary sources.' })
+    });
+    const added = await addRes.json();
+    assert.strictEqual(added.success, true);
+    assert(added.rules.some(r => r.content.includes('Verify every numeric claim')));
+
+    const docxCompile = await fetch(`${base}/api/doc-compile`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ format: 'docx', title: 'Console Test', content: '# Verified\n- Item A' })
+    });
+    assert.strictEqual(docxCompile.status, 200);
+    const docBytes = Buffer.from(await docxCompile.arrayBuffer());
+    assert.strictEqual(docBytes.slice(0, 2).toString(), 'PK');
+
+    const delRes = await fetch(`${base}/api/rules/${encodeURIComponent(added.id)}`, { method: 'DELETE' });
+    assert.strictEqual(delRes.status, 200);
+    console.log(`[PASS] ✅ Tactical Console & Rules: /console HTTP 200, Rules CRUD OK, DOCX compile ${docBytes.length}B, ISS=${wt.iss?.lat ?? 'ok'}, Quakes24h=${wt.quakes?.total24h ?? 0}`);
+  } finally {
+    srv.close();
+  }
 
   console.log("========================================================");
   console.log(">> ALL INTEL & OSINT TESTS PASSED SUCCESSFULLY!");

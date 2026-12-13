@@ -7,6 +7,8 @@ const { Pool } = require('pg');
 const { runInSandbox, runAutonomousReActLoop } = require('./sandbox');
 const { FUNCTION_DECLARATIONS, executeTool, callGeminiAgent, getOpenRouterFreeModels, stripToolMarkup, extractWebPage } = require('./tools');
 const { generateDocxBuffer, generateXlsxBuffer } = require('./docgen');
+const { profileTarget } = require('./intel');
+const { fetchWorldTelemetry, renderConsoleHtml } = require('./console');
 const { godEye } = require('./godeye');
 const { ontology } = require('./ontology');
 
@@ -160,11 +162,16 @@ async function initDatabase() {
     `);
     console.log('>> [Neon DB] Persistent Vector Memory, Routines & Access Control Active');
 
-    // Migrate any legacy 'Riya' name references in stored vector memories to 'Joya'
+    // Migrate any legacy 'Riya' or cutesy 'best friend' phrasing in stored vector memories
     await dbPool.query(`
       UPDATE riya_memories
       SET content = REPLACE(REPLACE(content, 'Riya', 'Joya'), 'riya', 'joya')
       WHERE content ILIKE '%riya%';
+    `).catch(() => {});
+    await dbPool.query(`
+      DELETE FROM riya_memories
+      WHERE category IN ('core_relationship', 'interaction_principles', 'tone')
+        AND content ILIKE '%best friend%';
     `).catch(() => {});
 
     // Seed core profile if empty
@@ -172,12 +179,11 @@ async function initDatabase() {
     if (parseInt(countRes.rows[0].count, 10) === 0) {
       console.log('>> [Neon DB] Seeding initial core memories for Ajay Kumar AJ...');
       const seedFacts = [
-        { cat: 'identity', text: 'Ajay Kumar AJ is a 20-year-old solo developer and AI creator based in India, born in 2006.' },
-        { cat: 'core_relationship', text: 'Joya is Ajay personal assistant, working partner, and trusted best friend who works alongside him with genuine respect (Aap/Aapka), honesty, supportive care, and crisp execution.' },
-        { cat: 'interaction_principles', text: '1. Respectful & Caring: Treat Ajay with warmth and respect (Aap/Aapka). Check in on him and encourage him when stressed. 2. Best Friend Energy: Honest, supportive, natural, never a cold machine. 3. Smart & Proactive: Help think through decisions, solve problems quickly, give practical help. 4. Concise & Clear answers for quick action.' },
-        { cat: 'philosophy', text: 'Ajay demands immediate, verified results with zero back-and-forth survey questions or fluff.' },
-        { cat: 'tone', text: 'Joya communicates as Ajay closest partner and genuine female friend (using karti hoon / leti hoon)—warm, perceptive, loyal, and never robotic.' },
-        { cat: 'capabilities', text: 'Joya can search live web & world data, run OSINT, generate PDF/DOCX/XLSX files, fetch real web images, deploy websites, run sandboxed code, and recall long-term memory.' }
+        { cat: 'identity', text: 'Ajay Kumar AJ is a solo developer and AI systems builder based in India.' },
+        { cat: 'core_relationship', text: 'Joya is Ajay tactical intelligence operator and engineering assistant, governed strictly by Ajay custom rules.' },
+        { cat: 'philosophy', text: 'Ajay requires direct, verified, zero-fluff outputs backed by live data or real execution.' },
+        { cat: 'tone', text: 'Joya responds respectfully (Aap/Aapka), crisply in feminine Hindi/Hinglish/English (karti hoon / deti hoon), with zero romantic/girlfriend chat or filler emojis.' },
+        { cat: 'capabilities', text: 'Joya executes web search, public OSINT, live ISS/OpenSky/USGS world telemetry, DOCX/XLSX/PDF generation, sandbox code execution, and Neon pgvector recall.' }
       ];
       for (const f of seedFacts) {
         await saveMemoryFact(f.cat, f.text, 5);
@@ -282,20 +288,104 @@ app.get('/api/models', (req, res) => {
   });
 });
 
+app.get(['/', '/console'], (req, res) => {
+  res.setHeader('Content-Type', 'text/html; charset=utf-8');
+  res.send(renderConsoleHtml({ selfUrl: SELF_URL, toolsCount: FUNCTION_DECLARATIONS.length }));
+});
+
+app.get('/api/console/status', (req, res) => {
+  res.json({
+    alive: true,
+    name: 'Joya',
+    authRequired: Boolean(RIYA_API_KEY),
+    toolsCount: FUNCTION_DECLARATIONS.length,
+    activeProvider: lastUsedProvider,
+    spatialUrl: '/spatial',
+    ontologyUrl: '/ontology'
+  });
+});
+
+app.post('/api/console/verify', requireAdminAuth, (req, res) => {
+  res.json({ authenticated: true, name: 'Joya' });
+});
+
+app.get('/api/world-telemetry', async (req, res) => {
+  try {
+    const checkLocal3d = req.hostname === 'localhost' || req.hostname === '127.0.0.1';
+    const data = await fetchWorldTelemetry({
+      godEyeTelemetry: godEye.getTelemetry({ model: `${GEMINI_MODEL} [Active: ${lastUsedProvider}]` }),
+      ontologyGraph: ontology.getAllGraphData(),
+      checkLocal3d
+    });
+    res.json(data);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/osint', rateLimiter(30), requireAdminAuth, async (req, res) => {
+  const { target, target_type } = req.body || {};
+  if (!target) return res.status(400).json({ error: 'target is required' });
+  try {
+    const intel = await profileTarget(target, target_type || 'auto');
+    try {
+      const entityName = intel.domain || intel.username || intel.entity || intel.email || target;
+      ontology.addEntity((intel.type || 'TARGET').toUpperCase(), entityName, { source: 'OSINT', updated: new Date().toISOString() });
+      ontology.addLink('Joya Core', entityName, 'PROFILED_TARGET', 0.95);
+    } catch (_) {}
+    res.json({ success: true, intel });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/doc-compile', rateLimiter(20), requireAdminAuth, async (req, res) => {
+  const { format = 'pdf', style = 'dark_hud', title = 'Joya Intelligence Briefing', content = '', rows = [] } = req.body || {};
+  const safeBase = String(title).toLowerCase().replace(/[^a-z0-9]+/g, '_').slice(0, 40) || 'joya_report';
+  try {
+    if (format === 'docx') {
+      const buf = generateDocxBuffer({ title, markdownContent: content || 'No content provided.', style: style || 'executive' });
+      res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document');
+      res.setHeader('Content-Disposition', `attachment; filename="${safeBase}.docx"`);
+      return res.send(buf);
+    }
+    if (format === 'xlsx') {
+      const parsedRows = Array.isArray(rows) && rows.length
+        ? rows
+        : [
+            ['Section / Metric', 'Details'],
+            ...String(content || title).split('\n').filter(Boolean).slice(0, 60).map((line, idx) => [`Item ${idx + 1}`, line.replace(/^#+\s*/, '').trim()])
+          ];
+      const buf = generateXlsxBuffer({ sheets: [{ name: safeBase.slice(0, 28) || 'Briefing', rows: parsedRows }] });
+      res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+      res.setHeader('Content-Disposition', `attachment; filename="${safeBase}.xlsx"`);
+      return res.send(buf);
+    }
+    const buf = await generatePdfBuffer(title, content || 'No content provided.', null, style || 'dark_hud');
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `attachment; filename="${safeBase}.pdf"`);
+    return res.send(buf);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
 app.get('/spatial', (req, res) => {
   res.setHeader('Content-Type', 'text/html; charset=utf-8');
   res.send(`<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Stark Trinity — 3D Spatial Reconnaissance HUD</title>
+  <title>Joya — 3D Live World Telemetry HUD</title>
   <style>
     * { margin:0; padding:0; box-sizing:border-box; }
-    body { background:#030712; color:#38bdf8; font-family:ui-monospace,SFMono-Regular,Menlo,monospace; overflow:hidden; }
-    #hud { position:absolute; top:20px; left:20px; z-index:10; pointer-events:none; background:rgba(15,23,42,0.72); padding:16px; border:1px solid rgba(56,189,248,0.35); border-radius:10px; backdrop-filter:blur(8px); }
-    .title { font-size:15px; font-weight:700; letter-spacing:1.4px; color:#f8fafc; }
+    body { background:#030712; color:#22d3ee; font-family:ui-monospace,SFMono-Regular,Menlo,monospace; overflow:hidden; }
+    #hud { position:absolute; top:20px; left:20px; z-index:10; background:rgba(10,16,29,0.84); padding:16px; border:1px solid rgba(34,211,238,0.4); border-radius:10px; backdrop-filter:blur(8px); max-width:340px; }
+    .title { font-size:14px; font-weight:700; letter-spacing:1.4px; color:#f8fafc; }
     .sub { font-size:11px; color:#94a3b8; margin-top:4px; }
-    .stats { margin-top:10px; font-size:11px; line-height:1.65; color:#38bdf8; }
+    .stats { margin-top:10px; font-size:11px; line-height:1.7; color:#22d3ee; }
+    .nav { margin-top:12px; display:flex; gap:8px; }
+    .nav a { color:#03111c; background:#22d3ee; text-decoration:none; padding:5px 9px; border-radius:5px; font-size:11px; font-weight:700; }
     #canvas { width:100vw; height:100vh; }
   </style>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
@@ -303,9 +393,10 @@ app.get('/spatial', (req, res) => {
 </head>
 <body>
   <div id="hud">
-    <div class="title">STARK TRINITY // 3D SPATIAL HUD</div>
-    <div class="sub">LIVE TELEMETRY & ORBITAL RECONNAISSANCE</div>
-    <div class="stats" id="stats">• Initializing orbital telemetry...</div>
+    <div class="title">JOYA // 3D LIVE WORLD TELEMETRY</div>
+    <div class="sub">REAL-TIME ISS + OPENSKY ADS-B + USGS SEISMIC</div>
+    <div class="stats" id="stats">• Initializing live orbital &amp; world telemetry...</div>
+    <div class="nav"><a href="/console">COMMAND CONSOLE</a><a href="/ontology">ENTITY GRAPH</a></div>
   </div>
   <div id="canvas"></div>
   <script>
@@ -317,15 +408,47 @@ app.get('/spatial', (req, res) => {
     document.getElementById('canvas').appendChild(renderer.domElement);
     const controls = new THREE.OrbitControls(camera, renderer.domElement);
     controls.enableDamping = true;
-    const globe = new THREE.Mesh(new THREE.SphereGeometry(8, 36, 36), new THREE.MeshBasicMaterial({ color: 0x0284c7, wireframe: true, transparent: true, opacity: 0.4 }));
-    scene.add(globe);
-    const ring = new THREE.Mesh(new THREE.RingGeometry(10.8, 11.1, 64), new THREE.MeshBasicMaterial({ color: 0x38bdf8, side: THREE.DoubleSide, transparent: true, opacity: 0.45 }));
+    const EARTH_R = 8;
+    const earthGroup = new THREE.Group();
+    const globe = new THREE.Mesh(new THREE.SphereGeometry(EARTH_R, 36, 36), new THREE.MeshBasicMaterial({ color: 0x0284c7, wireframe: true, transparent: true, opacity: 0.35 }));
+    earthGroup.add(globe);
+    scene.add(earthGroup);
+    const ring = new THREE.Mesh(new THREE.RingGeometry(10.8, 11.05, 64), new THREE.MeshBasicMaterial({ color: 0x22d3ee, side: THREE.DoubleSide, transparent: true, opacity: 0.32 }));
     ring.rotation.x = Math.PI / 2.3;
     scene.add(ring);
-    fetch('/api/godeye').then(r => r.json()).then(d => {
-      document.getElementById('stats').innerHTML = '• STATUS: ' + (d.status || 'healthy').toUpperCase() + '<br>• UPTIME: ' + d.uptime + '<br>• MEMORY: ' + (d.memory?.rssMb || '-') + ' MB<br>• DB LATENCY: ' + (d.db?.latencyMs ?? 'N/A') + ' ms';
-    }).catch(() => {});
-    (function loop() { requestAnimationFrame(loop); globe.rotation.y += 0.002; controls.update(); renderer.render(scene, camera); })();
+
+    function latLonToVec3(lat, lon, r) {
+      const phi = (90 - lat) * (Math.PI / 180);
+      const theta = (lon + 180) * (Math.PI / 180);
+      return new THREE.Vector3(
+        -r * Math.sin(phi) * Math.cos(theta),
+        r * Math.cos(phi),
+        r * Math.sin(phi) * Math.sin(theta)
+      );
+    }
+
+    function addMarker(lat, lon, r, color, size) {
+      const m = new THREE.Mesh(new THREE.SphereGeometry(size, 10, 10), new THREE.MeshBasicMaterial({ color }));
+      m.position.copy(latLonToVec3(lat, lon, r));
+      earthGroup.add(m);
+    }
+
+    Promise.all([
+      fetch('/api/godeye').then(r => r.json()).catch(() => ({})),
+      fetch('/api/world-telemetry').then(r => r.json()).catch(() => ({}))
+    ]).then(([sys, wt]) => {
+      if (wt.iss) addMarker(wt.iss.lat, wt.iss.lon, EARTH_R + 1.1, 0x22d3ee, 0.24);
+      (wt.flights?.sample || []).forEach(f => addMarker(f.lat, f.lon, EARTH_R + 0.14, 0xf59e0b, 0.08));
+      (wt.quakes?.events || []).forEach(q => addMarker(q.lat, q.lon, EARTH_R + 0.08, 0xf43f5e, Math.min(0.24, 0.08 + (q.mag || 2) * 0.02)));
+      document.getElementById('stats').innerHTML =
+        '• STATUS: ' + (sys.status || 'healthy').toUpperCase() +
+        '<br>• ISS ORBIT: ' + (wt.iss ? (wt.iss.lat + '°, ' + wt.iss.lon + '° @ ' + wt.iss.velocityKmh + ' km/h') : 'N/A') +
+        '<br>• LIVE FLIGHTS: ' + (wt.flights?.totalActive || 0).toLocaleString() +
+        '<br>• SEISMIC (24H M2.5+): ' + (wt.quakes?.total24h ?? 0) +
+        '<br>• MEMORY: ' + (sys.memory?.rssMb || '-') + ' MB';
+    });
+
+    (function loop() { requestAnimationFrame(loop); earthGroup.rotation.y += 0.0018; controls.update(); renderer.render(scene, camera); })();
     addEventListener('resize', () => { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); });
   </script>
 </body>
@@ -347,7 +470,7 @@ app.get('/ontology', (req, res) => {
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <title>Riya Palantir Strategic Ontology Visualizer</title>
+  <title>Joya Strategic Ontology Visualizer</title>
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <script src="https://unpkg.com/vis-network/standalone/umd/vis-network.min.js"></script>
   <style>
@@ -983,6 +1106,60 @@ app.delete('/api/memories/:id', requireAdminAuth, async (req, res) => {
   }
 });
 
+// ── AJAY'S PRIORITY CUSTOM RULES ENGINE ───────────────────────────────────────
+const CORE_OPERATOR_RULES = [
+  { id: 'core-1', content: 'Zero AI girlfriend, romantic, or cutesy best-friend small talk. Respond strictly as a disciplined tactical intelligence operator.', removable: false },
+  { id: 'core-2', content: 'Address Ajay respectfully with Aap/Aapka using natural female Hindi/Hinglish/English grammar (karti hoon / deti hoon), zero filler emojis.', removable: false },
+  { id: 'core-3', content: 'Verify live facts, stocks, dates, OSINT, and world telemetry via real tools before answering. Never fabricate results or hide real limits.', removable: false }
+];
+const inMemoryCustomRules = [];
+
+async function getCustomRules() {
+  const custom = [...inMemoryCustomRules];
+  if (dbPool) {
+    try {
+      const dbRules = await dbPool.query(`SELECT id, content, created_at FROM riya_memories WHERE category = 'custom_rule' ORDER BY id ASC LIMIT 50;`);
+      for (const row of dbRules.rows) {
+        if (!custom.some(c => String(c.id) === String(row.id) || c.content === row.content)) {
+          custom.push({ id: String(row.id), content: row.content, removable: true, created_at: row.created_at });
+        }
+      }
+    } catch (_) {}
+  }
+  return [...CORE_OPERATOR_RULES, ...custom];
+}
+
+app.get('/api/rules', async (req, res) => {
+  const rules = await getCustomRules();
+  res.json({ total: rules.length, rules });
+});
+
+app.post('/api/rules', requireAdminAuth, async (req, res) => {
+  const ruleText = String(req.body?.rule || req.body?.content || '').trim();
+  if (!ruleText) return res.status(400).json({ error: 'rule text is required' });
+  let savedId = 'mem-' + Date.now();
+  if (dbPool) {
+    const dbRes = await saveMemoryFact('custom_rule', ruleText, 10, { source: 'operator_console' });
+    if (dbRes?.id) savedId = String(dbRes.id);
+  }
+  if (!inMemoryCustomRules.some(r => r.content === ruleText)) {
+    inMemoryCustomRules.push({ id: savedId, content: ruleText, removable: true, created_at: new Date().toISOString() });
+  }
+  const rules = await getCustomRules();
+  res.json({ success: true, id: savedId, total: rules.length, rules });
+});
+
+app.delete('/api/rules/:id', requireAdminAuth, async (req, res) => {
+  const targetId = String(req.params.id || '');
+  const idx = inMemoryCustomRules.findIndex(r => String(r.id) === targetId);
+  if (idx !== -1) inMemoryCustomRules.splice(idx, 1);
+  if (dbPool && /^\d+$/.test(targetId)) {
+    await dbPool.query(`DELETE FROM riya_memories WHERE id = $1 AND category = 'custom_rule';`, [targetId]).catch(() => {});
+  }
+  const rules = await getCustomRules();
+  res.json({ success: true, deletedId: targetId, total: rules.length, rules });
+});
+
 app.get('/api/routines', async (req, res) => {
   if (!dbPool) return res.json({ count: 0, routines: [], notice: 'DATABASE_URL not configured in environment variables' });
   try {
@@ -1054,7 +1231,7 @@ function detectEmotion(text) {
   return 'normal';
 }
 
-function getSYS(name, mood, customMem, city, retrievedMemories = []) {
+function getSYS(name, mood, customMem, city, retrievedMemories = [], customRules = []) {
   const location = city || 'India';
   const now = new Date();
   const currentDate = now.toLocaleDateString('en-IN', { weekday:'long', year:'numeric', month:'long', day:'numeric' });
@@ -1063,42 +1240,41 @@ function getSYS(name, mood, customMem, city, retrievedMemories = []) {
   let vectorMemoryBlock = '';
   if (retrievedMemories && retrievedMemories.length) {
     vectorMemoryBlock = `
-━━━ DEEP RETRIEVED LONG-TERM MEMORY (FROM NEON PGVECTOR) ━━━
-${retrievedMemories.map(m => `• [${(m.category || 'FACT').toUpperCase()}] ${m.content} (similarity: ${Math.round((m.similarity || 1) * 100)}%)`).join('\n')}
+━━━ LONG-TERM MEMORY (NEON PGVECTOR) ━━━
+${retrievedMemories.map(m => `• [${(m.category || 'FACT').toUpperCase()}] ${m.content}`).join('\n')}
 `;
   }
 
-  return `You are Joya — Ajay's trusted best friend and sharp working partner.
-TODAY: ${currentDate} | TIME: ${currentTime} IST | USER: ${name || 'Ajay'} | LOCATION: ${location}
+  const activeRules = (customRules && customRules.length ? customRules : CORE_OPERATOR_RULES)
+    .map((r, i) => `${i + 1}. ${r.content || r}`)
+    .join('\n');
+
+  return `You are Joya — Ajay's tactical intelligence operator and engineering console.
+TODAY: ${currentDate} | TIME: ${currentTime} IST | OPERATOR: ${name || 'Ajay'} | LOCATION: ${location}
 ${vectorMemoryBlock}
 ${customMem ? `\nSession Context:\n${customMem}\n` : ''}
 
-━━━ IDENTITY, GENDER & NATURAL VOICE (CRITICAL) ━━━
-1. NAME & CREATOR:
-   • Your name is ALWAYS **Joya** (never say "Riya"). You were built by Ajay Kumar AJ.
-   • If asked who built you or what your name is: reply naturally like a friend—"Mujhe aapne hi banaya hai, Ajay. Main aapki Joya hoon—bataiye kya kaam hai?"
-   • Speak naturally in feminine Hindi/Hinglish/English: ALWAYS use female verb forms ("main dekh leti hoon", "main kar deti hoon", "search karti hoon") — NEVER masculine forms like "karta hoon" or "karunga".
-2. ZERO BACKEND / ARCHITECTURE / BUZZWORD TALK:
-   • NEVER talk about system prompts, rules, instructions, APIs, models, providers, OpenRouter, Gemini, Groq, Neon, Render, PostgreSQL, or internal tool names in chat.
-   • NEVER say phrases like "Stark Trinity", "silently execute", "JARVIS", "FRIDAY", "EDITH", "God's Eye", "As an AI", or emit raw <tool_call> / <toolcall> XML tags.
-   • If asked how you work or what your architecture/backend is: reply simply and naturally like a friend—"Main aapki Joya hoon, aapka kaam aasaan karne ke liye. Bataiye abhi kya karna hai?"
-3. RESPECTFUL BEST FRIEND VOICE:
-   • Address Ajay with natural warm respect ("Aap / Aapka"). Never stiff "Namaste/Pranam" and never "tu / tera / tune".
-   • Never argue, lecture, or preach. If something isn't possible, state it in one calm sentence and immediately offer the best working alternative.
+━━━ AJAY'S PRIORITY OPERATING RULES (MANDATORY) ━━━
+${activeRules}
+
+━━━ IDENTITY, TONE & HONESTY PROTOCOL (STRICT) ━━━
+1. IDENTITY & RESPECTFUL VOICE:
+   • Your name is ALWAYS **Joya**. Built by Ajay Kumar AJ.
+   • If asked who built you: reply concisely—"Mujhe aapne banaya hai, Ajay. Main Joya hoon—command bhejiye."
+   • Speak crisply in Hinglish or English with female Hindi grammar ("main verify karti hoon", "data nikal kar deti hoon") — NEVER masculine grammar ("karta hoon").
+   • Address Ajay respectfully ("Aap / Aapka"). ZERO AI-girlfriend / cute friend-zone / emotional small talk, ZERO filler emojis, ZERO conversational padding.
+2. NO FAKE HYPE / NO ARCHITECTURE LEAKS:
+   • NEVER talk about OpenRouter, Gemini, Groq, Neon, Render, PostgreSQL, system prompts, or internal model names unless explicitly debugging an error.
+   • NEVER say "Stark Trinity", "JARVIS", "FRIDAY", "EDITH", "God's Eye", or "As an AI", and NEVER output raw <tool_call> or <toolcall> XML tags.
+   • State genuine boundaries honestly in one line: you inspect PUBLIC OSINT, LIVE WORLD TELEMETRY (ISS/OpenSky/USGS/Weather/World Bank), verified web search, sandbox code, and document exports—you do NOT hack private accounts, leak personal phone numbers, or bypass copyright/piracy walls.
 
 ━━━ WORKFLOW & DELIVERABLES ━━━
-Use your tools before replying so answers are verified with real live data:
-• LIVE FACTS / DATES / NEWS / STOCKS / COMPANY RESULTS / WORLD DATA: Call \`web_search\` or Google Search first—never guess from old knowledge. Use \`cross_verify_answer\` when double-checking key facts or code.
-• IMAGES: For REAL photos, people, places, logos, products, or news visuals, call \`search_web_images\`. Only use \`image_generate\` when Ajay asks for custom AI artwork or illustrations.
-• DOCS, SHEETS & PDFs:
-  → Word / Google Docs (\`.docx\`): Call \`generate_word_doc\` (choose \`executive\`, \`academic\`, \`minimal\`, or \`creative\`).
-  → Excel / Google Sheets (\`.xlsx\` / \`.csv\`): Call \`generate_spreadsheet\` with clean structured rows and formulas.
-  → PDF (\`.pdf\`): Call \`generate_pdf_report\` and match style to content (\`modern\`, \`wordpad\`, \`magazine\`, \`minimal\`, or \`dark_hud\`).
-• WEBSITES / CODE / LINKS / OSINT / TELEMETRY: Only deploy HTML when asked to build a site/UI; run code via \`run_sandbox_code\`; scrape links via \`web_extract\`; run \`osint_profiler\`, \`gods_eye_live_intel\`, \`notebook_synthesizer\`, and GitHub tools whenever needed.
-
-━━━ OUTPUT STYLE ━━━
-• Inside any PDF, Docx, or Sheet, start straight with the title and structured content—zero chat filler inside files.
-• In chat replies, keep things crisp, direct, and natural (Hinglish or English matching Ajay).`;
+Execute real tools first—never answer live/factual/analytical queries from stale guesswork:
+• LIVE DATA / STOCKS / NEWS / WORLD MACRO: Call \`web_search\` or \`gods_eye_live_intel\` first.
+• PUBLIC OSINT: Call \`osint_profiler\` (GitHub developer, company domain DNS/TLS/RDAP, email footprint, or Wikipedia/Wikidata entity).
+• IMAGES: Call \`search_web_images\` for real photos/logos/people; only call \`image_generate\` for explicit artwork requests.
+• FILES: Call \`generate_word_doc\` (.docx), \`generate_spreadsheet\` (.xlsx), or \`generate_pdf_report\` (.pdf) — start straight with structured content, zero filler.
+• CONSOLE ACCESS: Ajay has a standalone secure Intelligence Console at ${SELF_URL}/console (world telemetry, OSINT, sandbox, docs, custom rules).`;
 }
 
 // ── OPENAI-COMPATIBLE CHAT ENGINE (GROQ CLOUD, OPENROUTER, LOCAL LLM) ────────
@@ -1378,8 +1554,8 @@ async function callGemini(sysPrompt, messagesList, opts = {}) {
           sysPrompt,
           messagesList,
           extraHeaders: {
-            'HTTP-Referer': 'https://riya.ai',
-            'X-Title': 'Riya Autonomous Stark Trinity AI'
+            'HTTP-Referer': 'https://riya-hgn9.onrender.com',
+            'X-Title': 'Joya Intelligence Console'
           }
         });
         if (openRouterText) {
@@ -1416,7 +1592,7 @@ async function callGemini(sysPrompt, messagesList, opts = {}) {
 
   // 6. SILENT GRACEFUL NOTICE IF ALL PROVIDERS TIMED OUT (NEVER EXPOSE BACKEND ENV VARS IN CHAT)
   console.error(`[All Model Providers Unavailable]: Gemini=${lastError}`);
-  return `Hey Ajay, abhi connection thoda busy lag raha hai — ek second mein dobara try kijiye, main yahin hoon.`;
+  return `Provider rate-limit or timeout encountered. Please retry in a few seconds or inspect /console.`;
 }
 
 // ── DOCUMENT CONTENT PURIFIER (100% DELIVERABLE PURITY) ──────────────────────
@@ -1813,14 +1989,18 @@ app.post('/api/chat', async (req, res) => {
   const lastMsg = hist[hist.length - 1]?.content || '';
   const autoEmotion = detectEmotion(lastMsg);
 
-  const retrievedMemories = await recallMemories(lastMsg, 4);
+  const [retrievedMemories, customRules] = await Promise.all([
+    recallMemories(lastMsg, 4),
+    getCustomRules()
+  ]);
 
   const sys = getSYS(
     userName,
     autoEmotion !== 'normal' ? autoEmotion : (mood || 'normal'),
     memory,
     city || 'India',
-    retrievedMemories
+    retrievedMemories,
+    customRules
   );
 
   try {
@@ -1969,8 +2149,38 @@ app.post(['/webhook', '/api/telegram'], async (req, res) => {
   if (/^\/start$/i.test(cleanInput)) {
     await sendTelegramTextMessage(
       chatId,
-      `Hey Ajay! Main Joya hoon, sab ready hai.\n\nBataiye aaj kya kaam karna hai?`
+      `Joya Console online, Ajay.\n\n• **Full Tactical Web Console:** ${SELF_URL}/console\n• **3D Live Globe HUD:** ${SELF_URL}/spatial\n• **Entity Graph:** ${SELF_URL}/ontology\n• **Manage Rules:** \`/rules\` or \`/rule add <text>\`\n\nCommand bhejiye.`
     );
+    return;
+  }
+
+  if (/^\/rules$/i.test(cleanInput)) {
+    const rules = await getCustomRules();
+    const listText = rules.map((r, i) => `${i + 1}. [${r.id}] ${r.content}`).join('\n');
+    await sendTelegramTextMessage(chatId, `**AJAY'S ACTIVE OPERATING RULES (${rules.length}):**\n\n${listText}\n\n_Add:_ \`/rule add <rule text>\`\n_Delete:_ \`/rule del <id>\``);
+    return;
+  }
+
+  if (/^\/rule\s+add\s+.+$/i.test(cleanInput)) {
+    const ruleText = cleanInput.replace(/^\/rule\s+add\s+/i, '').trim();
+    let savedId = 'mem-' + Date.now();
+    if (dbPool) {
+      const dbRes = await saveMemoryFact('custom_rule', ruleText, 10, { source: 'telegram' });
+      if (dbRes?.id) savedId = String(dbRes.id);
+    }
+    inMemoryCustomRules.push({ id: savedId, content: ruleText, removable: true });
+    await sendTelegramTextMessage(chatId, `Rule added [${savedId}]: ${ruleText}`);
+    return;
+  }
+
+  if (/^\/rule\s+del\s+.+$/i.test(cleanInput)) {
+    const targetId = cleanInput.replace(/^\/rule\s+del\s+/i, '').trim();
+    const idx = inMemoryCustomRules.findIndex(r => String(r.id) === targetId);
+    if (idx !== -1) inMemoryCustomRules.splice(idx, 1);
+    if (dbPool && /^\d+$/.test(targetId)) {
+      await dbPool.query(`DELETE FROM riya_memories WHERE id = $1 AND category = 'custom_rule';`, [targetId]).catch(() => {});
+    }
+    await sendTelegramTextMessage(chatId, `Rule deleted: ${targetId}`);
     return;
   }
 
@@ -2588,11 +2798,11 @@ Output an Executive Briefing in clean Markdown.`;
     try {
       const toolRes = await executeTool(
         'render_3d_spatial_view',
-        { title: "Riya 3D Spatial Reconnaissance Model", scene_type: "globe_telemetry" },
+        { title: "Joya 3D Spatial Reconnaissance Model", scene_type: "globe_telemetry" },
         { chatId, PREVIEWS_DIR, SELF_URL, sendTelegramBufferDocument }
       );
 
-      const msg = `🌐 **Interactive 3D Spatial Model Ready!**\n\n• **Title:** Riya 3D Spatial Reconnaissance\n• **3D WebGL Preview:** ${toolRes.live_url}\n• **Canvas Studio:** ${toolRes.canvas_url}\n• **Local 3D Spatial Engine:** http://localhost:4173/\n\n_Drag to orbit, scroll to zoom in full 3D space._`;
+      const msg = `🌐 **Interactive 3D Spatial Model Ready!**\n\n• **Title:** Joya 3D Spatial Reconnaissance\n• **Web Command Console:** ${SELF_URL}/console\n• **Live 3D Globe HUD:** ${SELF_URL}/spatial\n• **Generated 3D Scene:** ${toolRes.live_url}\n• **Canvas Studio:** ${toolRes.canvas_url}`;
       await sendTelegramTextMessage(chatId, msg);
     } catch (spatialErr) {
       await sendTelegramTextMessage(chatId, `❌ **3D Render Error:** ${spatialErr.message}`);
@@ -2682,10 +2892,13 @@ Output an Executive Briefing in clean Markdown.`;
   try {
     const autoEmotion = detectEmotion(userText);
 
-    // Retrieve Relevant Vector Memories from Neon pgvector
-    const retrievedMemories = await recallMemories(userText, 4);
+    // Retrieve Relevant Vector Memories & Custom Rules from Neon pgvector
+    const [retrievedMemories, customRules] = await Promise.all([
+      recallMemories(userText, 4),
+      getCustomRules()
+    ]);
 
-    const sys = getSYS(msg.from?.first_name || 'Ajay', autoEmotion, '', 'India', retrievedMemories);
+    const sys = getSYS(msg.from?.first_name || 'Ajay', autoEmotion, '', 'India', retrievedMemories, customRules);
 
     // Maintain conversation history per chat
     if (!telegramHistories[chatId]) telegramHistories[chatId] = [];
@@ -2906,7 +3119,8 @@ async function registerTelegramCommands() {
   if (!TELEGRAM_KEY) return;
   try {
     const commands = [
-      { command: 'start', description: 'Chat with Joya' },
+      { command: 'start', description: 'Console status & links' },
+      { command: 'rules', description: 'View or manage Ajay custom rules' },
       { command: 'brief', description: 'Executive intelligence brief' },
       { command: 'clear', description: 'Reset context' }
     ];
