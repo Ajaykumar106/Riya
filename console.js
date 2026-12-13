@@ -23,13 +23,13 @@ const CONTINENT_POLYGONS = [
 
 let worldTelemetryCache = { ts: 0, data: null };
 
-async function safeJsonFetch(url, timeoutMs = 4500) {
+async function safeJsonFetch(url, timeoutMs = 7000) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
     const res = await fetch(url, {
       signal: controller.signal,
-      headers: { 'User-Agent': 'Joya-Intel-Console/2.0' }
+      headers: { 'User-Agent': 'Joya-Intel-Console/2.1', 'Accept': 'application/json' }
     });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     return await res.json();
@@ -38,9 +38,99 @@ async function safeJsonFetch(url, timeoutMs = 4500) {
   }
 }
 
+async function fetchIssTelemetry() {
+  try {
+    const v = await safeJsonFetch('https://api.wheretheiss.at/v1/satellites/25544', 6500);
+    if (v?.latitude !== undefined) {
+      return {
+        status: 'online',
+        source: 'wheretheiss.at',
+        lat: Number(v.latitude.toFixed(4)),
+        lon: Number(v.longitude.toFixed(4)),
+        altitudeKm: Number((v.altitude || 408).toFixed(1)),
+        velocityKmh: Math.round(v.velocity || 27600),
+        visibility: v.visibility || 'orbital'
+      };
+    }
+  } catch (_) {}
+  try {
+    const o = await safeJsonFetch('http://api.open-notify.org/iss-now.json', 6500);
+    if (o?.iss_position?.latitude !== undefined) {
+      return {
+        status: 'online',
+        source: 'open-notify.org',
+        lat: Number(parseFloat(o.iss_position.latitude).toFixed(4)),
+        lon: Number(parseFloat(o.iss_position.longitude).toFixed(4)),
+        altitudeKm: 408.0,
+        velocityKmh: 27600,
+        visibility: 'orbital'
+      };
+    }
+  } catch (_) {}
+  return null;
+}
+
+async function fetchLiveFlights() {
+  // 1. OpenSky global ADS-B
+  try {
+    const os = await safeJsonFetch('https://opensky-network.org/api/states/all', 6500);
+    if (Array.isArray(os?.states) && os.states.length > 0) {
+      const valid = os.states.filter(s => s[5] != null && s[6] != null && !s[8]);
+      const step = Math.max(1, Math.floor(valid.length / 75));
+      const sample = [];
+      for (let i = 0; i < valid.length && sample.length < 75; i += step) {
+        const s = valid[i];
+        sample.push({
+          icao24: s[0],
+          callsign: (s[1] || 'N/A').trim() || s[0],
+          country: s[2] || 'Unknown',
+          lon: Number(s[5].toFixed(3)),
+          lat: Number(s[6].toFixed(3)),
+          altitudeM: s[7] != null ? Math.round(s[7]) : null,
+          velocityMs: s[9] != null ? Math.round(s[9]) : null,
+          headingDeg: s[10] != null ? Math.round(s[10]) : 0
+        });
+      }
+      if (sample.length > 0) return { status: 'online', source: 'opensky-network.org', totalActive: valid.length, sample };
+    }
+  } catch (_) {}
+
+  // 2. Cloud-resilient fallback: adsb.lol / adsb.fi public regional & global feeders
+  const adsbUrls = [
+    'https://api.adsb.lol/v2/lat/24.0/lon/78.0/dist/1500',
+    'https://api.adsb.lol/v2/lat/51.5/lon/-0.1/dist/500',
+    'https://opendata.adsb.fi/api/v2/lat/24.0/lon/78.0/dist/1500'
+  ];
+  for (const url of adsbUrls) {
+    try {
+      const ad = await safeJsonFetch(url, 6500);
+      const acList = Array.isArray(ad?.ac) ? ad.ac.filter(a => a.lat != null && a.lon != null) : [];
+      if (acList.length > 0) {
+        const step = Math.max(1, Math.floor(acList.length / 75));
+        const sample = [];
+        for (let i = 0; i < acList.length && sample.length < 75; i += step) {
+          const a = acList[i];
+          sample.push({
+            icao24: a.hex || 'unknown',
+            callsign: (a.flight || a.r || a.hex || 'N/A').trim(),
+            country: a.t || 'ADS-B',
+            lon: Number(a.lon.toFixed(3)),
+            lat: Number(a.lat.toFixed(3)),
+            altitudeM: typeof a.alt_baro === 'number' ? Math.round(a.alt_baro * 0.3048) : null,
+            velocityMs: typeof a.gs === 'number' ? Math.round(a.gs * 0.5144) : null,
+            headingDeg: typeof a.track === 'number' ? Math.round(a.track) : 0
+          });
+        }
+        return { status: 'online', source: url.includes('adsb.fi') ? 'adsb.fi' : 'adsb.lol', totalActive: acList.length, sample };
+      }
+    } catch (_) {}
+  }
+  return { status: 'unavailable', source: 'none', totalActive: 0, sample: [] };
+}
+
 async function fetchWorldTelemetry({ godEyeTelemetry, ontologyGraph, checkLocal3d = false } = {}) {
   const now = Date.now();
-  if (worldTelemetryCache.data && now - worldTelemetryCache.ts < 12000) {
+  if (worldTelemetryCache.data && now - worldTelemetryCache.ts < 12000 && worldTelemetryCache.data.iss && worldTelemetryCache.data.flights?.totalActive > 0) {
     return {
       ...worldTelemetryCache.data,
       cached: true,
@@ -49,50 +139,20 @@ async function fetchWorldTelemetry({ godEyeTelemetry, ontologyGraph, checkLocal3
     };
   }
 
-  const [issRes, flightsRes, quakesRes, weatherRes, wbRes, local3dUp] = await Promise.allSettled([
-    safeJsonFetch('https://api.wheretheiss.at/v1/satellites/25544', 4500),
-    safeJsonFetch('https://opensky-network.org/api/states/all', 5000),
-    safeJsonFetch('https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/2.5_day.geojson', 4500),
-    safeJsonFetch(`https://api.open-meteo.com/v1/forecast?latitude=${WORLD_HUBS.map(h => h.lat).join(',')}&longitude=${WORLD_HUBS.map(h => h.lon).join(',')}&current=temperature_2m,wind_speed_10m`, 4500),
-    safeJsonFetch('https://api.worldbank.org/v2/country/IND/indicator/NY.GDP.MKTP.KD.ZG?format=json&mrv=3', 4500),
+  const [issRes, flightsRes, quakesRes, weatherRes, wbRes, fxRes, local3dUp] = await Promise.allSettled([
+    fetchIssTelemetry(),
+    fetchLiveFlights(),
+    safeJsonFetch('https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/2.5_day.geojson', 6000),
+    safeJsonFetch(`https://api.open-meteo.com/v1/forecast?latitude=${WORLD_HUBS.map(h => h.lat).join(',')}&longitude=${WORLD_HUBS.map(h => h.lon).join(',')}&current=temperature_2m,wind_speed_10m`, 6000),
+    safeJsonFetch('https://api.worldbank.org/v2/country/IND/indicator/NY.GDP.MKTP.KD.ZG?format=json&mrv=3', 7500),
+    safeJsonFetch('https://api.frankfurter.app/latest?from=USD&to=INR,EUR', 5000),
     checkLocal3d
       ? safeJsonFetch('http://127.0.0.1:4173', 900).then(() => true).catch(() => false)
       : Promise.resolve(false)
   ]);
 
-  let iss = null;
-  if (issRes.status === 'fulfilled' && issRes.value?.latitude !== undefined) {
-    const v = issRes.value;
-    iss = {
-      status: 'online',
-      lat: Number(v.latitude.toFixed(4)),
-      lon: Number(v.longitude.toFixed(4)),
-      altitudeKm: Number((v.altitude || 0).toFixed(1)),
-      velocityKmh: Math.round(v.velocity || 0),
-      visibility: v.visibility || 'unknown'
-    };
-  }
-
-  let flights = { status: 'unavailable', totalActive: 0, sample: [] };
-  if (flightsRes.status === 'fulfilled' && Array.isArray(flightsRes.value?.states)) {
-    const valid = flightsRes.value.states.filter(s => s[5] != null && s[6] != null && !s[8]);
-    const step = Math.max(1, Math.floor(valid.length / 75));
-    const sample = [];
-    for (let i = 0; i < valid.length && sample.length < 75; i += step) {
-      const s = valid[i];
-      sample.push({
-        icao24: s[0],
-        callsign: (s[1] || 'N/A').trim() || s[0],
-        country: s[2] || 'Unknown',
-        lon: Number(s[5].toFixed(3)),
-        lat: Number(s[6].toFixed(3)),
-        altitudeM: s[7] != null ? Math.round(s[7]) : null,
-        velocityMs: s[9] != null ? Math.round(s[9]) : null,
-        headingDeg: s[10] != null ? Math.round(s[10]) : 0
-      });
-    }
-    flights = { status: 'online', totalActive: valid.length, sample };
-  }
+  const iss = issRes.status === 'fulfilled' ? issRes.value : null;
+  const flights = flightsRes.status === 'fulfilled' ? flightsRes.value : { status: 'unavailable', totalActive: 0, sample: [] };
 
   let quakes = { status: 'unavailable', total24h: 0, events: [] };
   if (quakesRes.status === 'fulfilled' && Array.isArray(quakesRes.value?.features)) {
@@ -135,6 +195,15 @@ async function fetchWorldTelemetry({ godEyeTelemetry, ontologyGraph, checkLocal3
         value: Number(latest.value.toFixed(2))
       };
     }
+  }
+  if (!macro && fxRes?.status === 'fulfilled' && fxRes.value?.rates?.INR) {
+    macro = {
+      country: 'USD/INR FX',
+      indicator: 'Live Reference Rate',
+      year: fxRes.value.date || 'Live',
+      value: Number(fxRes.value.rates.INR.toFixed(2)),
+      unit: 'INR'
+    };
   }
 
   const payload = {
@@ -737,7 +806,7 @@ Live intelligence feeds verified via Joya Console.
         const topQ = t.quakes?.events?.[0];
         document.getElementById('kpiQuakeTop').textContent = topQ ? ('M' + topQ.mag + ' ' + topQ.place) : 'USGS 24h feed';
 
-        document.getElementById('kpiMacro').textContent = t.macro ? (t.macro.value + '% (' + t.macro.year + ')') : 'N/A';
+        document.getElementById('kpiMacro').textContent = t.macro ? (t.macro.value + (t.macro.unit ? ' ' + t.macro.unit : '%') + ' (' + t.macro.year + ')') : 'N/A';
         document.getElementById('kpiOntology').textContent = 'Ontology: ' + (t.ontology?.nodes || 0) + ' nodes / ' + (t.ontology?.edges || 0) + ' edges';
 
         const lBadge = document.getElementById('local3dBadge');
