@@ -95,35 +95,38 @@ async function fetchLiveFlights() {
     }
   } catch (_) {}
 
-  // 2. Cloud-resilient fallback: adsb.lol / adsb.fi public regional & global feeders
+  // 2. Cloud-resilient fallback: adsb.lol global (/v2/ladd + major 250nm hubs)
   const adsbUrls = [
-    'https://api.adsb.lol/v2/lat/24.0/lon/78.0/dist/1500',
-    'https://api.adsb.lol/v2/lat/51.5/lon/-0.1/dist/500',
-    'https://opendata.adsb.fi/api/v2/lat/24.0/lon/78.0/dist/1500'
+    'https://api.adsb.lol/v2/ladd',
+    'https://api.adsb.lol/v2/lat/28.6/lon/77.2/dist/250',
+    'https://api.adsb.lol/v2/lat/51.5/lon/-0.1/dist/250'
   ];
-  for (const url of adsbUrls) {
-    try {
-      const ad = await safeJsonFetch(url, 6500);
-      const acList = Array.isArray(ad?.ac) ? ad.ac.filter(a => a.lat != null && a.lon != null) : [];
-      if (acList.length > 0) {
-        const step = Math.max(1, Math.floor(acList.length / 75));
-        const sample = [];
-        for (let i = 0; i < acList.length && sample.length < 75; i += step) {
-          const a = acList[i];
-          sample.push({
-            icao24: a.hex || 'unknown',
-            callsign: (a.flight || a.r || a.hex || 'N/A').trim(),
-            country: a.t || 'ADS-B',
-            lon: Number(a.lon.toFixed(3)),
-            lat: Number(a.lat.toFixed(3)),
-            altitudeM: typeof a.alt_baro === 'number' ? Math.round(a.alt_baro * 0.3048) : null,
-            velocityMs: typeof a.gs === 'number' ? Math.round(a.gs * 0.5144) : null,
-            headingDeg: typeof a.track === 'number' ? Math.round(a.track) : 0
-          });
-        }
-        return { status: 'online', source: url.includes('adsb.fi') ? 'adsb.fi' : 'adsb.lol', totalActive: acList.length, sample };
+  const mergedAc = [];
+  const adsbResults = await Promise.allSettled(adsbUrls.map(u => safeJsonFetch(u, 6000)));
+  for (const res of adsbResults) {
+    if (res.status === 'fulfilled' && Array.isArray(res.value?.ac)) {
+      for (const a of res.value.ac) {
+        if (a.lat != null && a.lon != null) mergedAc.push(a);
       }
-    } catch (_) {}
+    }
+  }
+  if (mergedAc.length > 0) {
+    const step = Math.max(1, Math.floor(mergedAc.length / 80));
+    const sample = [];
+    for (let i = 0; i < mergedAc.length && sample.length < 80; i += step) {
+      const a = mergedAc[i];
+      sample.push({
+        icao24: a.hex || 'unknown',
+        callsign: (a.flight || a.r || a.hex || 'N/A').trim(),
+        country: a.t || 'ADS-B',
+        lon: Number(a.lon.toFixed(3)),
+        lat: Number(a.lat.toFixed(3)),
+        altitudeM: typeof a.alt_baro === 'number' ? Math.round(a.alt_baro * 0.3048) : null,
+        velocityMs: typeof a.gs === 'number' ? Math.round(a.gs * 0.5144) : null,
+        headingDeg: typeof a.track === 'number' ? Math.round(a.track) : 0
+      });
+    }
+    return { status: 'online', source: 'adsb.lol', totalActive: mergedAc.length, sample };
   }
   return { status: 'unavailable', source: 'none', totalActive: 0, sample: [] };
 }
@@ -453,7 +456,7 @@ function renderConsoleHtml({ selfUrl = '', toolsCount = 28 } = {}) {
           <div class="card-sub" id="kpiIssMeta">api.wheretheiss.at</div>
         </div>
         <div class="card">
-          <div class="card-label">OPENSKY LIVE AIRCRAFT</div>
+          <div class="card-label">LIVE ADS-B AIRCRAFT</div>
           <div class="card-val" id="kpiFlights">--</div>
           <div class="card-sub" id="kpiFlightsSub">ADS-B transponders active</div>
         </div>
