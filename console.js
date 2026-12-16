@@ -95,14 +95,14 @@ async function fetchLiveFlights() {
     }
   } catch (_) {}
 
-  // 2. Cloud-resilient fallback: adsb.lol global (/v2/ladd + major 250nm hubs)
+  // 2. Cloud-resilient fallback A: adsb.lol global (/v2/ladd + major 250nm hubs)
   const adsbUrls = [
     'https://api.adsb.lol/v2/ladd',
     'https://api.adsb.lol/v2/lat/28.6/lon/77.2/dist/250',
     'https://api.adsb.lol/v2/lat/51.5/lon/-0.1/dist/250'
   ];
   const mergedAc = [];
-  const adsbResults = await Promise.allSettled(adsbUrls.map(u => safeJsonFetch(u, 6000)));
+  const adsbResults = await Promise.allSettled(adsbUrls.map(u => safeJsonFetch(u, 4500)));
   for (const res of adsbResults) {
     if (res.status === 'fulfilled' && Array.isArray(res.value?.ac)) {
       for (const a of res.value.ac) {
@@ -127,6 +127,42 @@ async function fetchLiveFlights() {
       });
     }
     return { status: 'online', source: 'adsb.lol', totalActive: mergedAc.length, sample };
+  }
+
+  // 3. Cloud-resilient fallback B: FlightRadar24 public regional radar sectors
+  const fr24Zones = [
+    'https://data-cloud.flightradar24.com/zones/fcgi/feed.js?bounds=40,5,65,100&adsb=1&air=1&gnd=0',
+    'https://data-cloud.flightradar24.com/zones/fcgi/feed.js?bounds=55,35,-12,35&adsb=1&air=1&gnd=0',
+    'https://data-cloud.flightradar24.com/zones/fcgi/feed.js?bounds=50,24,-125,-65&adsb=1&air=1&gnd=0'
+  ];
+  const frEntries = [];
+  const frRes = await Promise.allSettled(fr24Zones.map(u => safeJsonFetch(u, 4500)));
+  for (const res of frRes) {
+    if (res.status === 'fulfilled' && res.value) {
+      for (const [, v] of Object.entries(res.value)) {
+        if (Array.isArray(v) && v.length >= 14 && typeof v[1] === 'number' && typeof v[2] === 'number') {
+          frEntries.push(v);
+        }
+      }
+    }
+  }
+  if (frEntries.length > 0) {
+    const step = Math.max(1, Math.floor(frEntries.length / 90));
+    const sample = [];
+    for (let i = 0; i < frEntries.length && sample.length < 90; i += step) {
+      const v = frEntries[i];
+      sample.push({
+        icao24: v[0] || 'unknown',
+        callsign: String(v[16] || v[13] || v[9] || v[0] || 'N/A').trim(),
+        country: (v[11] && v[12]) ? `${v[11]}→${v[12]}` : (v[8] || 'ADS-B'),
+        lon: Number(v[2].toFixed(3)),
+        lat: Number(v[1].toFixed(3)),
+        altitudeM: typeof v[4] === 'number' ? Math.round(v[4] * 0.3048) : null,
+        velocityMs: typeof v[5] === 'number' ? Math.round(v[5] * 0.5144) : null,
+        headingDeg: typeof v[3] === 'number' ? Math.round(v[3]) : 0
+      });
+    }
+    return { status: 'online', source: 'flightradar24-public', totalActive: frEntries.length, sample };
   }
   return { status: 'unavailable', source: 'none', totalActive: 0, sample: [] };
 }
