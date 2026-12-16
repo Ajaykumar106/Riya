@@ -2028,8 +2028,8 @@ app.post('/api/chat', async (req, res) => {
     agentRes = await callGeminiAgent(sys, hist, agentCtx, callGemini);
     let finalAnswer = agentRes.text;
 
-    // Autonomous ReAct Sandbox Execution if task involves running code
-    if (/(run this|execute|test this|verify code|write a script to|code a function to|solve with code|compute in sandbox|run code)/i.test(lastMsg)) {
+    // Autonomous ReAct Sandbox Execution ONLY when explicitly asking to run/write/solve via code
+    if (/(run this code|execute this code|execute script|test this code|verify code|write a script to|code a function to|solve with code|compute in sandbox|run code)/i.test(lastMsg)) {
       const targetLang = /(python|py)/i.test(lastMsg) ? 'python' : 'javascript';
       try {
         const reactRes = await runAutonomousReActLoop(lastMsg, targetLang, 3, (s, h) => callGemini(s, h));

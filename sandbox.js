@@ -166,7 +166,7 @@ RULES FOR SANDBOX EXECUTION:
     attempts++;
     console.log(`>> [ReAct Sandbox Loop] Starting attempt ${attempts}/${maxAttempts}...`);
 
-    const sysPrompt = `You are Riya's autonomous code execution and self-healing engine.
+    const sysPrompt = `You are Joya's autonomous code execution and self-healing engine.
 Your mission: Generate pure, bug-free, fully functional code for the sandbox runner.
 Write clean, self-contained code that executes in a single file.
 Always output the code in a single \`\`\`${userLang} ... \`\`\` block.`;
