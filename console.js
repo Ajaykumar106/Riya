@@ -538,8 +538,16 @@ function renderConsoleHtml({ selfUrl = '', toolsCount = 28, model = 'gemini-3.5-
     .status-dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
 
     .workspace-body { flex: 1; padding: 20px 24px; max-width: 1480px; width: 100%; margin: 0 auto; }
-    .view-pane { display: none; }
+    .view-pane { display: none; scroll-margin-top: 72px; }
     .view-pane.active { display: block; }
+    .workspace-body.mode-all { display: flex; flex-direction: column; gap: 22px; }
+    .workspace-body.mode-all .view-pane { display: block; }
+    .dossier-hero { display: flex; gap: 16px; align-items: flex-start; margin-bottom: 14px; flex-wrap: wrap; }
+    .dossier-photo { width: 88px; height: 88px; object-fit: cover; border-radius: 10px; border: 1px solid var(--border-strong); background: var(--bg-panel); flex-shrink: 0; }
+    .section-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 10px; margin-bottom: 12px; }
+    .doc-quote { background: var(--bg-input); border: 1px solid var(--border); border-left: 3px solid var(--accent); border-radius: var(--radius-sm); padding: 10px 12px; font-size: 12.5px; color: var(--text-secondary); }
+    .doc-quote a { color: #60a5fa; text-decoration: none; font-weight: 500; }
+    .doc-quote a:hover { text-decoration: underline; }
 
     /* Cards & Grids */
     .card {
@@ -864,26 +872,30 @@ function renderConsoleHtml({ selfUrl = '', toolsCount = 28, model = 'gemini-3.5-
         </div>
 
         <div class="nav-group">
-          <div class="nav-label">Workspace</div>
-          <button class="nav-btn active" data-view="chat" onclick="switchView('chat', this)">
+          <div class="nav-label">Unified Hub</div>
+          <button class="nav-btn active" data-view="research" onclick="switchView('research', this)">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+            <span>Deep Internet Research</span>
+          </button>
+          <button class="nav-btn" data-view="chat" onclick="switchView('chat', this)">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
-            <span>Chat &amp; Sandbox</span>
+            <span>Assistant, Sandbox &amp; PDF</span>
           </button>
           <button class="nav-btn" data-view="world" onclick="switchView('world', this)">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
-            <span>World Telemetry</span>
+            <span>2D / 3D Live Simulation</span>
           </button>
           <button class="nav-btn" data-view="osint" onclick="switchView('osint', this)">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 2a10 10 0 1 0 10 10"/><path d="M12 12 20 4"/></svg>
             <span>OSINT &amp; Entity Graph</span>
           </button>
           <button class="nav-btn" data-view="docs" onclick="switchView('docs', this)">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M16 13H8M16 17H8M10 9H8"/></svg>
-            <span>Docs &amp; Reports</span>
+            <span>Docs &amp; Proof PDF</span>
           </button>
           <button class="nav-btn" data-view="rules" onclick="switchView('rules', this)">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
-            <span>Rules &amp; API Setup</span>
+            <span>Rules, Approvals &amp; Keys</span>
           </button>
         </div>
       </div>
@@ -914,29 +926,67 @@ function renderConsoleHtml({ selfUrl = '', toolsCount = 28, model = 'gemini-3.5-
     <div class="main-col">
       <!-- Mobile Nav -->
       <div class="mobile-nav">
-        <button class="seg-btn active" data-view="chat" onclick="switchView('chat', this)">Chat &amp; Sandbox</button>
-        <button class="seg-btn" data-view="world" onclick="switchView('world', this)">World Telemetry</button>
-        <button class="seg-btn" data-view="osint" onclick="switchView('osint', this)">OSINT &amp; Graph</button>
-        <button class="seg-btn" data-view="docs" onclick="switchView('docs', this)">Docs &amp; Reports</button>
-        <button class="seg-btn" data-view="rules" onclick="switchView('rules', this)">Rules &amp; Setup</button>
+        <button class="seg-btn active" data-view="research" onclick="switchView('research', this)">Deep Research</button>
+        <button class="seg-btn" data-view="chat" onclick="switchView('chat', this)">Chat &amp; PDF</button>
+        <button class="seg-btn" data-view="world" onclick="switchView('world', this)">2D / 3D</button>
+        <button class="seg-btn" data-view="osint" onclick="switchView('osint', this)">OSINT</button>
+        <button class="seg-btn" data-view="docs" onclick="switchView('docs', this)">Docs</button>
+        <button class="seg-btn" data-view="rules" onclick="switchView('rules', this)">Rules</button>
       </div>
 
       <header class="topbar">
         <div class="topbar-left">
           <div>
-            <div class="view-heading" id="topbarTitle">Chat &amp; Sandbox</div>
-            <div class="view-sub" id="topbarSub">AI assistant with live tool calling and isolated code execution</div>
+            <div class="view-heading" id="topbarTitle">Joya Unified Command Workspace</div>
+            <div class="view-sub" id="topbarSub">Deep public internet research, 2D/3D telemetry simulation, PDF reader, code sandbox, and rules in one view</div>
           </div>
         </div>
         <div class="topbar-right">
+          <div class="segmented">
+            <button id="btnLayoutAll" class="seg-btn active" onclick="setLayoutMode('all')">All-in-One Hub</button>
+            <button id="btnLayoutFocus" class="seg-btn" onclick="setLayoutMode('focus')">Single Section</button>
+          </div>
           <span class="pill green" id="secChip"><span class="status-dot"></span>SSRF &amp; Sandbox Guard</span>
-          <button class="pill clickable" onclick="switchView('rules')">API Keys &amp; Setup</button>
           <button class="btn secondary" style="padding:5px 11px; font-size:12px;" onclick="refreshWorldTelemetry(true)">Refresh Telemetry</button>
         </div>
       </header>
 
-      <main class="workspace-body">
-        <!-- VIEW 1: CHAT & SANDBOX -->
+      <main class="workspace-body mode-all" id="workspaceBody">
+        <!-- VIEW 0: DEEP PUBLIC INTERNET RESEARCH (COMPLETE DOSSIER IN ONE PLACE) -->
+        <section id="view-research" class="view-pane active">
+          <div class="card">
+            <div class="card-head">
+              <div>
+                <div class="card-title">Deep Public Internet Research</div>
+                <div class="card-desc">Fuzzy entity resolution &bull; Full Wikipedia sections &bull; Live web article extraction &bull; News &amp; domain/GitHub intel in one view</div>
+              </div>
+              <div class="row" id="researchExportActions" style="display:none;">
+                <button class="btn secondary" style="padding:5px 10px; font-size:12px;" onclick="exportResearchDossier('pdf')">Export PDF</button>
+                <button class="btn secondary" style="padding:5px 10px; font-size:12px;" onclick="exportResearchDossier('docx')">Export DOCX</button>
+              </div>
+            </div>
+
+            <div class="chat-prompts" style="margin-bottom:10px;">
+              <button class="prompt-chip" onclick="runResearchPreset('Sai Pallavi')">Person: Sai Pallavi</button>
+              <button class="prompt-chip" onclick="runResearchPreset('zerodha.com')">Company: zerodha.com</button>
+              <button class="prompt-chip" onclick="runResearchPreset('Ajaykumar106')">Developer: Ajaykumar106</button>
+              <button class="prompt-chip" onclick="runResearchPreset('India semiconductor mission 2026')">Topic: India Semiconductor 2026</button>
+            </div>
+
+            <div class="row" style="margin-bottom:14px;">
+              <input id="researchQuery" class="grow" placeholder="Enter any person (e.g. Sai Pallavi), company, domain, or topic for full internet research..." onkeydown="if(event.key==='Enter')executeDeepResearch()" />
+              <button id="researchBtn" class="btn" onclick="executeDeepResearch()">Research Everything</button>
+            </div>
+
+            <div id="researchResults">
+              <div style="font-size:13px; color:var(--text-muted);">
+                Enter any name, domain, or topic above to pull a structured dossier with Wikipedia sections, Wikidata matches, extracted full web passages, verified photos, and clickable source links in one view.
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- VIEW 1: CHAT & SANDBOX / PDF READER -->
         <section id="view-chat" class="view-pane active">
           <div class="grid-chat">
             <div class="card panel-tall">
@@ -973,16 +1023,23 @@ function renderConsoleHtml({ selfUrl = '', toolsCount = 28, model = 'gemini-3.5-
             <div class="card panel-tall">
               <div class="card-head">
                 <div>
-                  <div class="card-title">Code Sandbox</div>
-                  <div class="card-desc">Executes inside isolated <code>riya_sandbox</code> directory (secrets stripped)</div>
+                  <div class="card-title" id="toolPaneTitle">Code Sandbox</div>
+                  <div class="card-desc" id="toolPaneSub">Executes inside isolated <code>riya_sandbox</code> directory (secrets stripped)</div>
                 </div>
-                <select id="sbLang" style="padding:5px 10px; font-size:12px;">
-                  <option value="javascript">JavaScript (Node)</option>
-                  <option value="python">Python 3</option>
-                </select>
+                <div class="row">
+                  <div class="segmented">
+                    <button id="btnToolSandbox" class="seg-btn active" onclick="setToolTab('sandbox')">Code Sandbox</button>
+                    <button id="btnToolPdf" class="seg-btn" onclick="setToolTab('pdf')">PDF Reader</button>
+                  </div>
+                  <select id="sbLang" style="padding:5px 10px; font-size:12px;">
+                    <option value="javascript">JavaScript (Node)</option>
+                    <option value="python">Python 3</option>
+                  </select>
+                </div>
               </div>
 
-              <textarea id="sbCode" class="code-input" style="width:100%; flex:1; min-height:230px; resize:none; margin-bottom:10px;">const samples = [142.5, 198.2, 231.9, 289.4];
+              <div id="paneSandbox" style="display:flex; flex-direction:column; flex:1;">
+                <textarea id="sbCode" class="code-input" style="width:100%; flex:1; min-height:230px; resize:none; margin-bottom:10px;">const samples = [142.5, 198.2, 231.9, 289.4];
 const growthPct = (((samples[3] - samples[0]) / samples[0]) * 100).toFixed(2);
 console.log(JSON.stringify({
   samples: samples.length,
@@ -991,15 +1048,27 @@ console.log(JSON.stringify({
   status: 'verified'
 }, null, 2));</textarea>
 
-              <div class="row" style="justify-content:space-between; margin-bottom:10px;">
-                <span style="font-size:12px; color:var(--text-muted);">Timeout: 7,000 ms</span>
-                <div class="row">
-                  <button class="btn ghost" onclick="document.getElementById('sbOutput').textContent='Sandbox idle.'">Clear Output</button>
-                  <button id="sbBtn" class="btn" onclick="runSandbox()">Run Code</button>
+                <div class="row" style="justify-content:space-between; margin-bottom:10px;">
+                  <span style="font-size:12px; color:var(--text-muted);">Timeout: 7,000 ms</span>
+                  <div class="row">
+                    <button class="btn ghost" onclick="document.getElementById('sbOutput').textContent='Sandbox idle.'">Clear Output</button>
+                    <button id="sbBtn" class="btn" onclick="runSandbox()">Run Code</button>
+                  </div>
                 </div>
+
+                <pre id="sbOutput" class="out-box" style="height:175px;">Sandbox idle. Click "Run Code" to execute in riya_sandbox.</pre>
               </div>
 
-              <pre id="sbOutput" class="out-box" style="height:175px;">Sandbox idle. Click "Run Code" to execute in riya_sandbox.</pre>
+              <div id="panePdfReader" style="display:none; flex-direction:column; flex:1; gap:10px;">
+                <div class="row">
+                  <input id="pdfFileInput" type="file" accept="application/pdf,.pdf" class="grow" style="padding:6px 10px;" />
+                </div>
+                <div class="row">
+                  <input id="pdfQuestionInput" class="grow" placeholder="Optional: Ask a question about this PDF (cites Page X)..." onkeydown="if(event.key==='Enter')readUploadedPdf()" />
+                  <button id="pdfReadBtn" class="btn" onclick="readUploadedPdf()">Read PDF</button>
+                </div>
+                <pre id="pdfReadOutput" class="out-box" style="flex:1; min-height:290px;">Select any .pdf file to extract page-by-page text and ask grounded questions.</pre>
+              </div>
             </div>
           </div>
         </section>
@@ -1280,6 +1349,31 @@ Live intelligence feeds verified via Joya Workspace.
             </div>
           </div>
 
+          <!-- Human Approval Gate & Live Audit Log -->
+          <div class="grid-2" style="margin-bottom:16px;">
+            <div class="card">
+              <div class="card-head">
+                <div>
+                  <div class="card-title">Approval Queue (High-Impact Guard)</div>
+                  <div class="card-desc">Requires operator Approve / Reject decision (<code>/api/approvals</code>)</div>
+                </div>
+                <button class="btn secondary" style="padding:5px 10px; font-size:12px;" onclick="requestSampleApproval()">Queue Check</button>
+              </div>
+              <div id="approvalsList" class="feed-list" style="max-height:210px;">No pending approval requests.</div>
+            </div>
+
+            <div class="card">
+              <div class="card-head">
+                <div>
+                  <div class="card-title">Tool Execution Audit Log</div>
+                  <div class="card-desc">Recorded live calls across Research, OSINT, PDF Reader, and Sandbox</div>
+                </div>
+                <button class="btn secondary" style="padding:5px 10px; font-size:12px;" onclick="loadAuditAndApprovals()">Refresh</button>
+              </div>
+              <div id="auditLogList" class="feed-list" style="max-height:210px;">Loading audit entries...</div>
+            </div>
+          </div>
+
           <!-- 11 God's Eye View Keys Reference -->
           <div class="card">
             <div class="card-head">
@@ -1316,16 +1410,20 @@ Live intelligence feeds verified via Joya Workspace.
     const GODS_EYE_KEYS = ${godsEyeKeysJson};
     const SELF_URL = ${JSON.stringify(selfUrl)};
     const VIEW_META = {
-      chat: { title: 'Chat & Sandbox', sub: 'AI assistant with live tool calling and isolated code execution' },
-      world: { title: 'World Telemetry', sub: 'Live ISS orbit, ADS-B flights, USGS seismic activity, and 3D Globe' },
+      all: { title: 'Joya Unified Command Workspace', sub: 'Deep public internet research, 2D/3D telemetry simulation, PDF reader, code sandbox, and rules in one view' },
+      research: { title: 'Deep Internet Research', sub: 'Fuzzy Wikipedia resolution, full article extraction, news, and public entity verification' },
+      chat: { title: 'Assistant, Sandbox & PDF', sub: 'Grounded operator chat alongside isolated code runner and page-cited PDF reader' },
+      world: { title: '2D / 3D Live Simulation', sub: 'Live ISS orbit, ADS-B aircraft, USGS seismic activity, and interactive Three.js 3D Globe' },
       osint: { title: 'OSINT & Entity Graph', sub: 'Public domain, GitHub, email, and entity verification with live topology' },
-      docs: { title: 'Docs & Reports', sub: 'Compile downloadable PDF, DOCX, and XLSX briefings or fetch the Verified Capabilities PDF' },
-      rules: { title: 'Rules & API Setup', sub: 'Manage Ajay custom rules, RIYA_API_KEY authentication, and external provider setup' }
+      docs: { title: 'Docs & Proof PDF', sub: 'Compile downloadable PDF, DOCX, and XLSX briefings or fetch the Verified Capabilities PDF' },
+      rules: { title: 'Rules, Approvals & Keys', sub: 'Priority custom rules, approval queue, tool audit log, and API key setup' }
     };
 
     let apiKey = sessionStorage.getItem('joya_api_key') || '';
     let chatHistory = [];
     let latestTelemetry = null;
+    let latestDossier = null;
+    let layoutMode = 'all';
     let worldMode = '2d';
     let globeState = null;
     let ontologyNetwork = null;
@@ -1349,18 +1447,35 @@ Live intelligence feeds verified via Joya Workspace.
       return h;
     }
 
-    function switchView(viewId, triggerBtn) {
-      document.querySelectorAll('.view-pane').forEach(p => p.classList.remove('active'));
-      const targetPane = document.getElementById('view-' + viewId);
-      if (targetPane) targetPane.classList.add('active');
+    function setLayoutMode(mode) {
+      layoutMode = mode === 'focus' ? 'focus' : 'all';
+      const body = document.getElementById('workspaceBody');
+      body.classList.toggle('mode-all', layoutMode === 'all');
+      document.getElementById('btnLayoutAll').classList.toggle('active', layoutMode === 'all');
+      document.getElementById('btnLayoutFocus').classList.toggle('active', layoutMode === 'focus');
+      if (layoutMode === 'all') {
+        document.getElementById('topbarTitle').textContent = VIEW_META.all.title;
+        document.getElementById('topbarSub').textContent = VIEW_META.all.sub;
+        if (worldMode === '2d' && latestTelemetry) drawRadar(latestTelemetry);
+        else if (worldMode === '3d') resizeGlobe();
+      }
+    }
 
+    function switchView(viewId, triggerBtn) {
       document.querySelectorAll('.nav-btn, .mobile-nav .seg-btn').forEach(b => {
         b.classList.toggle('active', b.getAttribute('data-view') === viewId);
       });
 
-      const meta = VIEW_META[viewId] || VIEW_META.chat;
-      document.getElementById('topbarTitle').textContent = meta.title;
-      document.getElementById('topbarSub').textContent = meta.sub;
+      const targetPane = document.getElementById('view-' + viewId);
+      if (layoutMode === 'all') {
+        if (targetPane) targetPane.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      } else {
+        document.querySelectorAll('.view-pane').forEach(p => p.classList.remove('active'));
+        if (targetPane) targetPane.classList.add('active');
+        const meta = VIEW_META[viewId] || VIEW_META.research;
+        document.getElementById('topbarTitle').textContent = meta.title;
+        document.getElementById('topbarSub').textContent = meta.sub;
+      }
 
       if (viewId === 'world') {
         if (!telemetryLoaded) refreshWorldTelemetry();
@@ -1377,6 +1492,7 @@ Live intelligence feeds verified via Joya Workspace.
         loadRules();
         loadMemories();
         loadProviderStatus();
+        loadAuditAndApprovals();
       }
     }
 
@@ -2164,11 +2280,234 @@ Live intelligence feeds verified via Joya Workspace.
       ).join('');
     }
 
+    // ── VIEW 0: DEEP PUBLIC INTERNET RESEARCH & PDF READER ────────────────────
+    function runResearchPreset(q) {
+      document.getElementById('researchQuery').value = q;
+      executeDeepResearch();
+    }
+
+    async function executeDeepResearch() {
+      const query = document.getElementById('researchQuery').value.trim();
+      if (!query) return;
+      const btn = document.getElementById('researchBtn');
+      const box = document.getElementById('researchResults');
+      const exp = document.getElementById('researchExportActions');
+      btn.disabled = true;
+      btn.textContent = 'Researching...';
+      exp.style.display = 'none';
+      box.innerHTML = '<div style="font-size:13px; color:var(--text-secondary);">Querying Wikipedia, Wikidata, Bing News, DuckDuckGo, and extracting live web pages for <strong>' + esc(query) + '</strong>...</div>';
+
+      try {
+        const res = await fetch('/api/research', {
+          method: 'POST',
+          headers: authHeaders(),
+          body: JSON.stringify({ query })
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.message || data.error || ('HTTP ' + res.status));
+        const d = data.dossier || data;
+        latestDossier = d;
+        exp.style.display = 'flex';
+
+        let html = '<div class="dossier-hero">';
+        if (d.imageUrl) {
+          html += '<img class="dossier-photo" src="' + esc(d.imageUrl) + '" alt="' + esc(d.canonicalTitle) + '" />';
+        }
+        html += '<div style="flex:1; min-width:240px;">' +
+          '<div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:4px;">' +
+            '<h3 style="font-size:17px; font-weight:600; color:var(--text);">' + esc(d.canonicalTitle) + '</h3>' +
+            '<span class="pill blue">' + esc(d.description || 'Verified Topic') + '</span>' +
+            (d.wikipediaUrl ? '<a class="pill clickable" style="text-decoration:none;" href="' + esc(d.wikipediaUrl) + '" target="_blank" rel="noopener noreferrer">Wikipedia &nearr;</a>' : '') +
+          '</div>' +
+          '<p style="font-size:13px; color:var(--text-secondary); line-height:1.55; margin-bottom:6px;">' + esc(d.summary || 'No summary extract returned.') + '</p>' +
+          '<div style="font-size:11.5px; color:#86efac;">' + esc(d.verificationNote || '') + '</div>' +
+        '</div></div>';
+
+        if (d.sections && d.sections.length > 1) {
+          html += '<div class="section-grid">';
+          d.sections.slice(1, 5).forEach(sec => {
+            html += '<div class="mini-card"><div class="mini-k">' + esc(sec.heading) + '</div><div style="font-size:12.5px; color:var(--text-secondary); line-height:1.5; max-height:155px; overflow-y:auto;">' + esc(sec.content) + '</div></div>';
+          });
+          html += '</div>';
+        }
+
+        if (d.extractedSources && d.extractedSources.length) {
+          html += '<div style="margin-bottom:12px;"><div class="card-title" style="font-size:13px; margin-bottom:8px;">Extracted Live Article Evidence</div><div class="section-grid">';
+          d.extractedSources.forEach(s => {
+            html += '<div class="doc-quote"><a href="' + esc(s.url) + '" target="_blank" rel="noopener noreferrer">' + esc(s.title) + ' &nearr;</a>' +
+              (s.published ? '<div style="font-size:11px; color:var(--text-muted); margin:2px 0 6px;">' + esc(s.published) + '</div>' : '<div style="margin-bottom:4px;"></div>') +
+              '<div>' + esc(s.passage) + '</div></div>';
+          });
+          html += '</div></div>';
+        }
+
+        if ((d.headlines && d.headlines.length) || (d.hackerNews && d.hackerNews.length)) {
+          html += '<div class="section-grid" style="margin-bottom:10px;">';
+          if (d.headlines?.length) {
+            html += '<div class="mini-card"><div class="mini-k">Recent News &amp; Links (' + d.headlines.length + ')</div>' +
+              d.headlines.slice(0, 5).map(h =>
+                '<div style="font-size:12px; margin-bottom:6px;">&bull; <a href="' + esc(h.url || '#') + '" target="_blank" rel="noopener noreferrer" style="color:#60a5fa; text-decoration:none;">' + esc(h.title) + '</a>' +
+                (h.published ? ' <span style="color:var(--text-muted);">(' + esc(h.published.slice(0, 16)) + ')</span>' : '') + '</div>'
+              ).join('') + '</div>';
+          }
+          if (d.technicalIntel) {
+            const ti = d.technicalIntel;
+            html += '<div class="mini-card"><div class="mini-k">Technical Infrastructure (' + esc(ti.domain || ti.email || ti.username || '') + ')</div>' +
+              '<div style="font-size:12px; color:var(--text-secondary);">' +
+                (ti.cdn ? 'CDN: ' + esc(ti.cdn) + ' · ' : '') +
+                (ti.mailProvider ? 'Mail: ' + esc(ti.mailProvider) + ' · ' : '') +
+                (ti.tlsCert?.issuer ? 'TLS: ' + esc(ti.tlsCert.issuer) : '') +
+              '</div></div>';
+          }
+          html += '</div>';
+        }
+
+        html += '<details style="font-size:12px; color:var(--text-muted);"><summary style="cursor:pointer; color:var(--text-secondary);">View Raw Research Dossier JSON (' + (d.allSources?.length || 0) + ' sources)</summary><pre class="out-box" style="margin-top:8px; max-height:240px;">' + esc(JSON.stringify(d, null, 2)) + '</pre></details>';
+        box.innerHTML = html;
+        loadOntologyGraph(false);
+        loadAuditAndApprovals();
+      } catch (e) {
+        box.innerHTML = '<div style="font-size:13px; color:#fca5a5;">Research Error: ' + esc(e.message) + '</div>';
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'Research Everything';
+      }
+    }
+
+    function exportResearchDossier(fmt) {
+      if (!latestDossier) return;
+      const d = latestDossier;
+      const lines = [
+        '# ' + d.canonicalTitle,
+        d.description || '',
+        '',
+        '## Overview',
+        d.summary || '',
+        '',
+        ...(d.sections || []).slice(1, 5).flatMap(s => ['## ' + s.heading, s.content, '']),
+        '## Verified Sources',
+        ...(d.allSources || []).map(s => '- ' + s.title + ': ' + s.url)
+      ].join('\\n');
+      document.getElementById('docFormat').value = fmt;
+      toggleDocFields();
+      document.getElementById('docTitle').value = 'Research Dossier - ' + d.canonicalTitle;
+      document.getElementById('docBody').value = lines;
+      compileDocument();
+    }
+
+    function setToolTab(tab) {
+      const isSb = tab === 'sandbox';
+      document.getElementById('paneSandbox').style.display = isSb ? 'flex' : 'none';
+      document.getElementById('panePdfReader').style.display = isSb ? 'none' : 'flex';
+      document.getElementById('btnToolSandbox').classList.toggle('active', isSb);
+      document.getElementById('btnToolPdf').classList.toggle('active', !isSb);
+      document.getElementById('sbLang').style.display = isSb ? 'inline-block' : 'none';
+      document.getElementById('toolPaneTitle').textContent = isSb ? 'Code Sandbox' : 'PDF Reader & Q&A';
+      document.getElementById('toolPaneSub').textContent = isSb ? 'Executes inside isolated riya_sandbox directory (secrets stripped)' : 'Extracts page-by-page PDF text and answers grounded questions';
+    }
+
+    async function readUploadedPdf() {
+      const fileInp = document.getElementById('pdfFileInput');
+      const qInp = document.getElementById('pdfQuestionInput');
+      const out = document.getElementById('pdfReadOutput');
+      const btn = document.getElementById('pdfReadBtn');
+      const file = fileInp.files?.[0];
+      if (!file) { out.textContent = 'Please select a .pdf file first.'; return; }
+
+      btn.disabled = true;
+      btn.textContent = 'Reading...';
+      out.textContent = 'Extracting text from ' + file.name + '...';
+      try {
+        const base64Pdf = await new Promise((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(String(reader.result || ''));
+          reader.onerror = () => reject(new Error('Failed to read local file'));
+          reader.readAsDataURL(file);
+        });
+        const res = await fetch('/api/pdf-read', {
+          method: 'POST',
+          headers: authHeaders(),
+          body: JSON.stringify({ base64Pdf, filename: file.name, question: qInp.value.trim() })
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.message || data.error || ('HTTP ' + res.status));
+        let text = 'FILE: ' + data.filename + ' | PAGES: ' + data.totalPages + ' | CHARS: ' + data.charCount + '\\n\\n';
+        if (data.answer) text += 'GROUNDED Q&A ANSWER:\\n' + data.answer + '\\n\\n--- EXTRACTED PAGES ---\\n\\n';
+        text += (data.pages || []).map(p => '[Page ' + p.pageNumber + ']\\n' + p.text).join('\\n\\n');
+        out.textContent = text;
+        loadAuditAndApprovals();
+      } catch (e) {
+        out.textContent = 'PDF Read Error: ' + e.message;
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'Read PDF';
+      }
+    }
+
+    async function loadAuditAndApprovals() {
+      const aprBox = document.getElementById('approvalsList');
+      const audBox = document.getElementById('auditLogList');
+      try {
+        const [aprRes, audRes] = await Promise.all([fetch('/api/approvals'), fetch('/api/audit')]);
+        const aprData = await aprRes.json();
+        const audData = await audRes.json();
+
+        if (!aprData.approvals?.length) {
+          aprBox.innerHTML = '<div style="font-size:12.5px; color:var(--text-muted);">No high-impact actions queued. Use "Queue Check" to test approval gating.</div>';
+        } else {
+          aprBox.innerHTML = aprData.approvals.map(a =>
+            '<div class="feed-item"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">' +
+              '<div><div class="feed-title">' + esc(a.action) + ' · ' + esc(a.target) + '</div><div class="feed-meta">' + esc(a.reason) + ' (' + esc(a.status.toUpperCase()) + ')</div></div>' +
+              (a.status === 'pending'
+                ? '<div class="row"><button class="btn" style="padding:4px 8px;font-size:11px;" onclick="decideApproval(\\'' + esc(a.id) + '\\', \\'approve\\')">Approve</button><button class="btn danger" onclick="decideApproval(\\'' + esc(a.id) + '\\', \\'reject\\')">Reject</button></div>'
+                : '<span class="pill ' + (a.status === 'approved' ? 'green' : 'amber') + '">' + esc(a.status) + '</span>') +
+            '</div></div>'
+          ).join('');
+        }
+
+        if (!audData.entries?.length) {
+          audBox.innerHTML = '<div style="font-size:12.5px; color:var(--text-muted);">No tool executions recorded in this session yet.</div>';
+        } else {
+          audBox.innerHTML = audData.entries.map(e =>
+            '<div class="feed-item"><div class="feed-title">' + esc(e.action) + ' → ' + esc(e.target) + '</div><div class="feed-meta">' + esc(e.status.toUpperCase()) + ' · ' + esc(e.summary) + '</div></div>'
+          ).join('');
+        }
+      } catch (e) {
+        if (audBox) audBox.textContent = 'Audit load failed: ' + e.message;
+      }
+    }
+
+    async function requestSampleApproval() {
+      await fetch('/api/approvals', {
+        method: 'POST',
+        headers: authHeaders(),
+        body: JSON.stringify({ action: 'github_commit_file', target: 'Ajaykumar106/Riya', reason: 'Verify human approval gate before repository modification.' })
+      });
+      loadAuditAndApprovals();
+    }
+
+    async function decideApproval(id, decision) {
+      await fetch('/api/approvals/' + encodeURIComponent(id) + '/decide', {
+        method: 'POST',
+        headers: authHeaders(),
+        body: JSON.stringify({ decision })
+      });
+      loadAuditAndApprovals();
+    }
+
     (async () => {
       renderGodsEyeKeysTable();
       const ok = await checkAuthStatus();
       if (ok) {
-        checkProofPdfStatus();
+        await Promise.allSettled([
+          refreshWorldTelemetry(),
+          loadOntologyGraph(false),
+          checkProofPdfStatus(),
+          loadRules(),
+          loadMemories(),
+          loadProviderStatus(),
+          loadAuditAndApprovals()
+        ]);
       }
     })();
   </script>

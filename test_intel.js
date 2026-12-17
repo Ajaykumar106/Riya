@@ -146,6 +146,58 @@ async function runTests() {
 
     const delRes = await fetch(`${base}/api/rules/${encodeURIComponent(added.id)}`, { method: 'DELETE' });
     assert.strictEqual(delRes.status, 200);
+
+    // 9. Test Fuzzy Deep Research ("sai palvai" -> "Sai Pallavi"), PDF Reader, Approvals & Audit Log
+    console.log("--- 9. Testing Fuzzy Deep Research, PDF Reader, Approval Gate & Audit Log ---");
+    const rRes = await fetch(`${base}/api/research`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ query: 'sai palvai' })
+    });
+    assert.strictEqual(rRes.status, 200);
+    const rData = await rRes.json();
+    assert.strictEqual(rData.success, true);
+    assert(rData.dossier?.canonicalTitle.toLowerCase().includes('sai pallavi'), `Expected Sai Pallavi, got ${rData.dossier?.canonicalTitle}`);
+    assert(Array.isArray(rData.dossier?.sections) && rData.dossier.sections.length >= 2);
+    assert(Array.isArray(rData.dossier?.allSources) && rData.dossier.allSources.length >= 2);
+
+    const fs = require('fs');
+    const path = require('path');
+    const samplePdfPath = path.join('C:\\Users\\ajayk\\.gemini\\antigravity\\brain\\2625b1e4-cf0d-4eb6-9ccc-dbcba83c5783', 'joya_verified_capabilities.pdf');
+    if (fs.existsSync(samplePdfPath)) {
+      const pdfB64 = fs.readFileSync(samplePdfPath).toString('base64');
+      const pRes = await fetch(`${base}/api/pdf-read`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ base64Pdf: pdfB64, filename: 'joya_verified_capabilities.pdf' })
+      });
+      assert.strictEqual(pRes.status, 200);
+      const pData = await pRes.json();
+      assert.strictEqual(pData.success, true);
+      assert.strictEqual(pData.totalPages, 7);
+      assert(pData.fullText.includes('RIYA_API_KEY'));
+    }
+
+    const aprReq = await fetch(`${base}/api/approvals`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'github_commit_file', target: 'Ajaykumar106/Riya', reason: 'Test approval gate' })
+    });
+    const aprCreated = await aprReq.json();
+    assert.strictEqual(aprCreated.success, true);
+    assert.strictEqual(aprCreated.item.status, 'pending');
+
+    const aprDec = await fetch(`${base}/api/approvals/${encodeURIComponent(aprCreated.item.id)}/decide`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ decision: 'approve' })
+    });
+    const aprDone = await aprDec.json();
+    assert.strictEqual(aprDone.item.status, 'approved');
+
+    const audRes = await fetch(`${base}/api/audit`).then(r => r.json());
+    assert(audRes.total >= 2);
+    console.log(`[PASS] ✅ Deep Research ("${rData.dossier.canonicalTitle}", ${rData.dossier.sections.length} sections, ${rData.dossier.allSources.length} URLs), PDF Reader (7 pages), Approvals & Audit (${audRes.total} entries)`);
     console.log(`[PASS] ✅ Tactical Console & Rules: /console HTTP 200, Rules CRUD OK, DOCX compile ${docBytes.length}B, ISS=${wt.iss?.lat ?? 'ok'}, Quakes24h=${wt.quakes?.total24h ?? 0}`);
   } finally {
     srv.close();

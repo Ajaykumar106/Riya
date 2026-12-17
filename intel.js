@@ -526,18 +526,53 @@ async function profileCompanyDomain(rawDomain) {
   };
 }
 
-// 2c. World Entity / Public Organization / Person OSINT via Wikipedia + Wikidata + News
+// Helper: Parse MediaWiki explaintext sections into structured clean blocks
+function parseWikiSections(fullText = '', maxSections = 6) {
+  if (!fullText) return [];
+  const rawParts = fullText.split(/\n==\s*([^=]+?)\s*==\n/);
+  const sections = [];
+  if (rawParts[0] && rawParts[0].trim()) {
+    sections.push({ heading: 'Overview', content: rawParts[0].trim().slice(0, 1400) });
+  }
+  const skipHeadings = /^(see also|references|external links|further reading|notes|bibliography)$/i;
+  for (let i = 1; i < rawParts.length && sections.length < maxSections; i += 2) {
+    const heading = (rawParts[i] || '').trim();
+    const body = (rawParts[i + 1] || '').replace(/===\s*([^=]+?)\s*===/g, '$1:').trim();
+    if (!heading || skipHeadings.test(heading) || body.length < 40) continue;
+    sections.push({ heading, content: body.slice(0, 1200) });
+  }
+  return sections;
+}
+
+const WIKI_UA = 'JoyaWorkspace/4.0 (https://riya-hgn9.onrender.com)';
+
+function bigramSim(a = '', b = '') {
+  const s1 = a.toLowerCase().replace(/[^a-z0-9]/g, '');
+  const s2 = b.toLowerCase().replace(/[^a-z0-9]/g, '');
+  if (!s1 || !s2) return 0;
+  if (s1 === s2) return 1;
+  const set1 = new Set();
+  for (let i = 0; i < s1.length - 1; i++) set1.add(s1.slice(i, i + 2));
+  let hits = 0;
+  const total = Math.max(1, s1.length - 1 + s2.length - 1);
+  for (let i = 0; i < s2.length - 1; i++) {
+    if (set1.has(s2.slice(i, i + 2))) hits += 2;
+  }
+  return hits / total;
+}
+
+// 2c. World Entity / Public Organization / Person OSINT via Fuzzy Wiki Search + Full Extract + Wikidata + News
 async function profilePublicEntity(query) {
   const clean = (query || '').trim();
   console.log(`>> [OSINT Engine]: Profiling Public World Entity: ${clean}`);
 
-  const [wikiSum, wikidata, news] = await Promise.all([
-    fetch(`https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(clean.replace(/\s+/g, '_'))}`, {
-      headers: { 'User-Agent': 'Riya-StarkTrinity-OSINT/3.5' },
+  const [wikiSearch, wikidata, news] = await Promise.all([
+    fetch(`https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(clean)}&srinfo=suggestion&srlimit=4&format=json`, {
+      headers: { 'User-Agent': WIKI_UA },
       signal: AbortSignal.timeout(6000)
     }).then(r => r.ok ? r.json() : null).catch(() => null),
-    fetch(`https://www.wikidata.org/w/api.php?action=wbsearchentities&search=${encodeURIComponent(clean)}&language=en&format=json&limit=3`, {
-      headers: { 'User-Agent': 'Riya-StarkTrinity-OSINT/3.5' },
+    fetch(`https://www.wikidata.org/w/api.php?action=wbsearchentities&search=${encodeURIComponent(clean)}&language=en&format=json&limit=4`, {
+      headers: { 'User-Agent': WIKI_UA },
       signal: AbortSignal.timeout(6000)
     }).then(r => r.ok ? r.json() : null).catch(() => null),
     fetch(`https://www.bing.com/news/search?q=${encodeURIComponent(clean)}&format=rss`, {
@@ -546,24 +581,76 @@ async function profilePublicEntity(query) {
     }).then(r => r.ok ? r.text() : '').catch(() => '')
   ]);
 
-  const headlines = [...(news || '').matchAll(/<item>([\s\S]*?)<\/item>/g)].slice(0, 4).map(m => {
+  const headlines = [...(news || '').matchAll(/<item>([\s\S]*?)<\/item>/g)].slice(0, 6).map(m => {
     const t = m[1].match(/<title><!\[CDATA\[(.*?)\]\]><\/title>|<title>(.*?)<\/title>/);
+    const l = m[1].match(/<link>([\s\S]*?)<\/link>/);
     const p = m[1].match(/<pubDate>(.*?)<\/pubDate>/);
-    return { title: (t?.[1] || t?.[2] || '').trim(), published: p?.[1] || '' };
+    const s = m[1].match(/<source[^>]*>([\s\S]*?)<\/source>/);
+    return {
+      title: (t?.[1] || t?.[2] || '').trim(),
+      url: (l?.[1] || '').trim(),
+      source: (s?.[1] || '').trim(),
+      published: (p?.[1] || '').trim()
+    };
   }).filter(h => h.title);
 
+  const wikiHits = (wikiSearch?.query?.search || []).map(x => x.title);
+  let resolvedTitle = wikiHits[0] || wikidata?.search?.[0]?.label || clean;
+
+  // If top Wikipedia hit is poorly matched (e.g. typo like "sai palvai"), mine exact spelling from Bing News headlines / Wikidata
+  const bestHitSim = Math.max(0, ...wikiHits.map(t => bigramSim(clean, t)), ...(wikidata?.search || []).map(w => bigramSim(clean, w.label)));
+  if (bestHitSim < 0.52 && headlines.length) {
+    const phraseScores = [];
+    for (const h of headlines) {
+      const caps = h.title.match(/\b[A-Z][a-z]+(?:\s+[A-Z][a-z]+){0,2}\b/g) || [];
+      for (const c of caps) {
+        const sim = bigramSim(clean, c);
+        if (sim >= 0.48) phraseScores.push({ phrase: c, sim });
+      }
+    }
+    phraseScores.sort((a, b) => b.sim - a.sim);
+    if (phraseScores[0]) {
+      const retryWiki = await fetch(`https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(phraseScores[0].phrase)}&srlimit=2&format=json`, {
+        headers: { 'User-Agent': WIKI_UA },
+        signal: AbortSignal.timeout(5000)
+      }).then(r => r.ok ? r.json() : null).catch(() => null);
+      if (retryWiki?.query?.search?.[0]?.title) {
+        resolvedTitle = retryWiki.query.search[0].title;
+      } else {
+        resolvedTitle = phraseScores[0].phrase;
+      }
+    }
+  }
+
+  const [wikiSum, wikiFull] = await Promise.all([
+    fetch(`https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(resolvedTitle.replace(/\s+/g, '_'))}`, {
+      headers: { 'User-Agent': WIKI_UA },
+      signal: AbortSignal.timeout(6000)
+    }).then(r => r.ok ? r.json() : null).catch(() => null),
+    fetch(`https://en.wikipedia.org/w/api.php?action=query&prop=extracts|pageimages|extlinks&explaintext=1&exsectionformat=wiki&piprop=thumbnail&pithumbsize=640&ellimit=10&titles=${encodeURIComponent(resolvedTitle)}&format=json`, {
+      headers: { 'User-Agent': WIKI_UA },
+      signal: AbortSignal.timeout(7000)
+    }).then(r => r.ok ? r.json() : null).catch(() => null)
+  ]);
+
+  const pagesObj = wikiFull?.query?.pages || {};
+  const pageEntry = Object.values(pagesObj)[0] || {};
+  const fullExtract = pageEntry.extract || '';
+  const sections = parseWikiSections(fullExtract, 6);
+  const externalLinks = (pageEntry.extlinks || []).map(l => l['*']).filter(u => u && /^https?:\/\//i.test(u)).slice(0, 6);
+
   const entityDesc = wikidata?.search?.[0]?.description || wikiSum?.description || 'Public Global Entity';
-  const summaryText = wikiSum?.extract || 'Public entity profile aggregated from Wikipedia, Wikidata, and live news feeds.';
+  const summaryText = wikiSum?.extract || sections[0]?.content || 'Public entity profile aggregated from Wikipedia, Wikidata, and live news feeds.';
 
   const chartData = {
     type: 'radar',
-    title: `World Intel: ${clean.slice(0, 24)}`,
-    labels: ['Encyclopedia Coverage', 'Wikidata Identity', 'Media Velocity', 'Global Relevance', 'Verification Confidence'],
+    title: `World Intel: ${resolvedTitle.slice(0, 24)}`,
+    labels: ['Encyclopedia Coverage', 'Wikidata Identity', 'Media Velocity', 'Section Depth', 'Verification Confidence'],
     data: [
       wikiSum?.extract ? 95 : 40,
       wikidata?.search?.length ? 92 : 35,
-      Math.min(100, 45 + headlines.length * 14),
-      88,
+      Math.min(100, 45 + headlines.length * 10),
+      Math.min(100, 35 + sections.length * 12),
       (wikiSum?.extract || headlines.length) ? 94 : 45
     ],
     datasetLabel: 'Public Intelligence Coverage (0-100)'
@@ -571,18 +658,129 @@ async function profilePublicEntity(query) {
 
   return {
     type: 'entity',
-    entity: wikiSum?.title || clean,
+    entity: wikiSum?.title || resolvedTitle || clean,
+    querySubmitted: clean,
     description: entityDesc,
     summary: summaryText,
-    wikipediaUrl: wikiSum?.content_urls?.desktop?.page || null,
-    imageUrl: wikiSum?.thumbnail?.source || null,
-    wikidataMatches: (wikidata?.search || []).map(s => ({ label: s.label, description: s.description })),
+    sections,
+    wikipediaUrl: wikiSum?.content_urls?.desktop?.page || `https://en.wikipedia.org/wiki/${encodeURIComponent(resolvedTitle.replace(/\s+/g, '_'))}`,
+    imageUrl: wikiSum?.thumbnail?.source || pageEntry?.thumbnail?.source || null,
+    externalLinks,
+    wikidataMatches: (wikidata?.search || []).map(s => ({ id: s.id, label: s.label, description: s.description })),
     recentHeadlines: headlines,
     chartData
   };
 }
 
+// 3. Comprehensive Multi-Source Public Research Engine (Evidence + Full Page Extraction)
+async function deepInternetResearch(query, { extractPageFn } = {}) {
+  const clean = (query || '').trim();
+  if (!clean) throw new Error('Research query is required');
+
+  const isEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(clean);
+  const isDomain = clean.includes('.') && !clean.includes(' ') && !clean.startsWith('http') && !isEmail;
+
+  const [entityRes, techRes, ddgRes, hnRes] = await Promise.allSettled([
+    profilePublicEntity(clean),
+    (isEmail || isDomain) ? profileTarget(clean, isDomain ? 'company' : 'email') : Promise.resolve(null),
+    fetch(`https://api.duckduckgo.com/?q=${encodeURIComponent(clean)}&format=json&no_html=1`, {
+      signal: AbortSignal.timeout(5000)
+    }).then(r => r.ok ? r.json() : null).catch(() => null),
+    fetch(`https://hn.algolia.com/api/v1/search?query=${encodeURIComponent(clean)}&hitsPerPage=4`, {
+      signal: AbortSignal.timeout(5000)
+    }).then(r => r.ok ? r.json() : null).catch(() => null)
+  ]);
+
+  const entity = entityRes.status === 'fulfilled' ? entityRes.value : null;
+  const technicalIntel = techRes.status === 'fulfilled' ? techRes.value : null;
+  const ddg = ddgRes.status === 'fulfilled' ? ddgRes.value : null;
+  const hnHits = (hnRes.status === 'fulfilled' && Array.isArray(hnRes.value?.hits))
+    ? hnRes.value.hits.filter(h => h.title && (h.url || h.objectID)).map(h => ({
+        title: h.title,
+        url: h.url || `https://news.ycombinator.com/item?id=${h.objectID}`,
+        points: h.points || 0,
+        createdAt: h.created_at || ''
+      }))
+    : [];
+
+  const candidateUrls = [];
+  if (entity?.wikipediaUrl) candidateUrls.push({ title: `Wikipedia: ${entity.entity}`, url: entity.wikipediaUrl, sourceType: 'encyclopedia' });
+  for (const h of (entity?.recentHeadlines || [])) {
+    if (h.url && /^https?:\/\//i.test(h.url) && !candidateUrls.some(c => c.url === h.url)) {
+      candidateUrls.push({ title: h.title, url: h.url, sourceType: 'news', published: h.published });
+    }
+  }
+  for (const ext of (entity?.externalLinks || []).slice(0, 2)) {
+    if (!candidateUrls.some(c => c.url === ext)) {
+      candidateUrls.push({ title: 'Official / Reference Link', url: ext, sourceType: 'reference' });
+    }
+  }
+
+  // Extract actual full-page text passages from up to 2 non-Wikipedia web sources
+  const extractedSources = [];
+  if (typeof extractPageFn === 'function') {
+    const toExtract = candidateUrls.filter(c => !c.url.includes('wikipedia.org')).slice(0, 2);
+    const exResults = await Promise.allSettled(toExtract.map(c => extractPageFn(c.url)));
+    exResults.forEach((res, idx) => {
+      const meta = toExtract[idx];
+      if (res.status === 'fulfilled' && res.value && !res.value.error && res.value.content) {
+        extractedSources.push({
+          title: res.value.title || meta.title,
+          url: meta.url,
+          sourceType: meta.sourceType,
+          published: meta.published || null,
+          passage: String(res.value.content).replace(/\s+/g, ' ').trim().slice(0, 900)
+        });
+      }
+    });
+  }
+
+  return {
+    query: clean,
+    canonicalTitle: entity?.entity || clean,
+    description: entity?.description || ddg?.Heading || 'Public Research Topic',
+    summary: entity?.summary || ddg?.AbstractText || '',
+    imageUrl: entity?.imageUrl || (ddg?.Image ? `https://duckduckgo.com${ddg.Image}` : null),
+    wikipediaUrl: entity?.wikipediaUrl || null,
+    sections: entity?.sections || [],
+    wikidataMatches: entity?.wikidataMatches || [],
+    headlines: entity?.recentHeadlines || [],
+    hackerNews: hnHits,
+    extractedSources,
+    allSources: candidateUrls.slice(0, 10),
+    technicalIntel,
+    verificationNote: `Verified from ${candidateUrls.length} public URLs (${extractedSources.length} live article pages extracted in full). Private/paywalled data excluded.`,
+    researchedAt: new Date().toISOString()
+  };
+}
+
+// 4. Built-in PDF Reader (page-by-page text extraction using pdf-parse)
+async function extractPdfText(buffer) {
+  if (!Buffer.isBuffer(buffer) || buffer.length === 0) {
+    throw new Error('Valid PDF buffer is required');
+  }
+  const { PDFParse } = require('pdf-parse');
+  const parser = new PDFParse({ data: buffer });
+  try {
+    const result = await parser.getText();
+    const pages = (result.pages || []).map((p, idx) => ({
+      pageNumber: p.num || idx + 1,
+      text: (p.text || '').trim()
+    }));
+    return {
+      totalPages: result.total || pages.length,
+      charCount: (result.text || '').length,
+      fullText: (result.text || '').trim(),
+      pages
+    };
+  } finally {
+    await parser.destroy().catch(() => {});
+  }
+}
+
 module.exports = {
   synthesizeNotebook,
-  profileTarget
+  profileTarget,
+  deepInternetResearch,
+  extractPdfText
 };

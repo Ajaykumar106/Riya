@@ -951,19 +951,12 @@ async function executeTool(toolName, toolArgs, context = {}) {
         const topic = (toolArgs.topic || '').trim();
         if (!topic) return { error: 'Topic is required for deep research' };
 
-        console.log(`>> [Deep Research]: Initiating multi-hop research for: "${topic}"`);
-
-        const subQueries = [
-          `${topic} core architecture technical specification`,
-          `${topic} recent benchmarks performance comparisons 2026`,
-          `${topic} production limitations failure modes alternatives`
-        ];
-
+        console.log(`>> [Deep Research]: Initiating full multi-source research for: "${topic}"`);
+        const { deepInternetResearch } = require('./intel');
+        const dossier = await deepInternetResearch(topic, { extractPageFn: extractWebPage });
         return {
-          topic,
-          vectors: subQueries,
-          status: 'analyzed',
-          note: 'Multi-hop research vectors established. Ready for synthesis.'
+          status: 'verified_research_complete',
+          ...dossier
         };
       }
 
@@ -1377,12 +1370,15 @@ async function executeTool(toolName, toolArgs, context = {}) {
       }
 
       case 'market_trend_radar': {
-        const category = toolArgs.category || 'viral_hooks';
+        const category = toolArgs.category || 'technology AI market trends 2026';
+        const liveRadar = await searchWebLive(category, 'news');
         return {
           category,
           timestamp: new Date().toISOString(),
-          status: 'ready',
-          note: 'Trigger live search for viral hooks, retention editing patterns, and video AI landscape.'
+          status: 'live_verified',
+          news: liveRadar.news || [],
+          hackerNews: liveRadar.hackerNews || [],
+          worldData: liveRadar.worldData || null
         };
       }
 
@@ -1414,9 +1410,9 @@ async function executeTool(toolName, toolArgs, context = {}) {
 </head>
 <body>
   <div id="hud">
-    <div class="title">👁️ ${title}</div>
-    <div class="subtitle">PROJECT STARK TRINITY // SPATIAL 3D RECONNAISSANCE</div>
-    <div class="badge">TACTICAL HUD ONLINE</div>
+    <div class="title">${title}</div>
+    <div class="subtitle">JOYA // LIVE 3D TELEMETRY</div>
+    <div class="badge">WEBGL ONLINE</div>
     <div class="telemetry">
       • SCENE: ${sceneType.toUpperCase()}<br>
       • TARGET: PLANETARY ORBIT<br>

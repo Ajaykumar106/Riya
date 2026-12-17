@@ -7,7 +7,7 @@ const { Pool } = require('pg');
 const { runInSandbox, runAutonomousReActLoop } = require('./sandbox');
 const { FUNCTION_DECLARATIONS, executeTool, callGeminiAgent, getOpenRouterFreeModels, stripToolMarkup, extractWebPage } = require('./tools');
 const { generateDocxBuffer, generateXlsxBuffer } = require('./docgen');
-const { profileTarget } = require('./intel');
+const { profileTarget, deepInternetResearch, extractPdfText } = require('./intel');
 const { fetchWorldTelemetry, renderConsoleHtml } = require('./console');
 const { godEye } = require('./godeye');
 const { ontology } = require('./ontology');
@@ -339,6 +339,115 @@ app.get('/api/world-telemetry', async (req, res) => {
   }
 });
 
+// ── AUDIT LOG & HUMAN APPROVAL GATE (STARK TRINITY GUARD LAYER) ───────────────
+const auditLog = [];
+const approvalQueue = [];
+
+function recordAudit(action, target, status = 'ok', summary = '') {
+  auditLog.unshift({
+    id: 'aud_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 5),
+    timestamp: new Date().toISOString(),
+    action: String(action || ''),
+    target: String(target || '').slice(0, 140),
+    status,
+    summary: String(summary || '').slice(0, 220)
+  });
+  if (auditLog.length > 60) auditLog.length = 60;
+}
+
+app.get('/api/audit', (req, res) => {
+  res.json({ total: auditLog.length, entries: auditLog.slice(0, 30) });
+});
+
+app.get('/api/approvals', (req, res) => {
+  res.json({ total: approvalQueue.length, approvals: approvalQueue.slice(0, 25) });
+});
+
+app.post('/api/approvals', requireAdminAuth, (req, res) => {
+  const { action, target, reason } = req.body || {};
+  if (!action) return res.status(400).json({ error: 'action is required' });
+  const item = {
+    id: 'apr_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 5),
+    createdAt: new Date().toISOString(),
+    action: String(action),
+    target: String(target || ''),
+    reason: String(reason || 'High-impact operation requires Ajay confirmation.'),
+    status: 'pending'
+  };
+  approvalQueue.unshift(item);
+  if (approvalQueue.length > 40) approvalQueue.length = 40;
+  recordAudit('approval_requested', `${action}: ${target || ''}`, 'pending', item.reason);
+  res.json({ success: true, item });
+});
+
+app.post('/api/approvals/:id/decide', requireAdminAuth, (req, res) => {
+  const decision = String(req.body?.decision || '').toLowerCase();
+  if (!['approve', 'reject'].includes(decision)) {
+    return res.status(400).json({ error: 'decision must be approve or reject' });
+  }
+  const item = approvalQueue.find(a => a.id === req.params.id);
+  if (!item) return res.status(404).json({ error: 'Approval item not found' });
+  item.status = decision === 'approve' ? 'approved' : 'rejected';
+  item.decidedAt = new Date().toISOString();
+  recordAudit('approval_' + item.status, `${item.action}: ${item.target}`, item.status, `Decision recorded by operator`);
+  res.json({ success: true, item });
+});
+
+app.post('/api/research', rateLimiter(25), requireAdminAuth, async (req, res) => {
+  const query = String(req.body?.query || '').trim();
+  if (!query) return res.status(400).json({ error: 'query is required' });
+  try {
+    const dossier = await deepInternetResearch(query, { extractPageFn: extractWebPage });
+    try {
+      ontology.addEntity('RESEARCH', dossier.canonicalTitle, {
+        source: 'Deep Research',
+        updated: dossier.researchedAt,
+        sourcesCount: dossier.allSources?.length || 0
+      });
+      ontology.addLink('Joya Core', dossier.canonicalTitle, 'RESEARCHED_TOPIC', 0.96);
+    } catch (_) {}
+    recordAudit('deep_research', query, 'ok', `${dossier.canonicalTitle} (${dossier.allSources?.length || 0} URLs, ${dossier.extractedSources?.length || 0} full extracts)`);
+    res.json({ success: true, dossier });
+  } catch (err) {
+    recordAudit('deep_research', query, 'error', err.message);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/pdf-read', rateLimiter(20), requireAdminAuth, async (req, res) => {
+  const { base64Pdf, filename = 'document.pdf', question = '' } = req.body || {};
+  if (!base64Pdf) return res.status(400).json({ error: 'base64Pdf is required' });
+  try {
+    const cleanB64 = String(base64Pdf).replace(/^data:application\/pdf;base64,/i, '');
+    const buf = Buffer.from(cleanB64, 'base64');
+    if (buf.length > 12 * 1024 * 1024) {
+      return res.status(400).json({ error: 'PDF exceeds 12 MB limit' });
+    }
+    const parsed = await extractPdfText(buf);
+    let answer = null;
+    if (question && parsed.fullText) {
+      const snippet = parsed.pages.slice(0, 12).map(p => `[Page ${p.pageNumber}]\n${p.text.slice(0, 1400)}`).join('\n\n');
+      answer = await callGemini(
+        'You are a strict PDF evidence analyst. Answer ONLY from the provided extracted PDF pages and cite [Page X]. If not in the PDF, state that clearly.',
+        [{ role: 'user', content: `PDF (${filename}, ${parsed.totalPages} pages):\n${snippet}\n\nQuestion: ${question}` }]
+      ).catch(() => null);
+    }
+    recordAudit('pdf_read', filename, 'ok', `${parsed.totalPages} pages, ${parsed.charCount} chars extracted`);
+    res.json({
+      success: true,
+      filename,
+      totalPages: parsed.totalPages,
+      charCount: parsed.charCount,
+      pages: parsed.pages.slice(0, 20),
+      fullText: parsed.fullText.slice(0, 24000),
+      answer
+    });
+  } catch (err) {
+    recordAudit('pdf_read', filename, 'error', err.message);
+    res.status(500).json({ error: err.message });
+  }
+});
+
 app.post('/api/osint', rateLimiter(30), requireAdminAuth, async (req, res) => {
   const { target, target_type } = req.body || {};
   if (!target) return res.status(400).json({ error: 'target is required' });
@@ -349,8 +458,10 @@ app.post('/api/osint', rateLimiter(30), requireAdminAuth, async (req, res) => {
       ontology.addEntity((intel.type || 'TARGET').toUpperCase(), entityName, { source: 'OSINT', updated: new Date().toISOString() });
       ontology.addLink('Joya Core', entityName, 'PROFILED_TARGET', 0.95);
     } catch (_) {}
+    recordAudit('osint_scan', target, 'ok', `Classified as ${intel.type || 'target'}`);
     res.json({ success: true, intel });
   } catch (err) {
+    recordAudit('osint_scan', target, 'error', err.message);
     res.status(500).json({ error: err.message });
   }
 });
@@ -1245,6 +1356,7 @@ app.post('/api/sandbox/run', rateLimiter(20), requireAdminAuth, async (req, res)
   const { language, code, timeoutMs } = req.body;
   if (!code) return res.status(400).json({ error: 'code is required' });
   const result = await runInSandbox(language || 'javascript', code, timeoutMs || 7000);
+  recordAudit('sandbox_run', language || 'javascript', result.success ? 'ok' : 'error', `exitCode=${result.exitCode}, ${result.executionTimeMs}ms`);
   res.json(result);
 });
 
@@ -1316,23 +1428,21 @@ ${customMem ? `\nSession Context:\n${customMem}\n` : ''}
 ${activeRules}
 
 ━━━ IDENTITY, TONE & HONESTY PROTOCOL (STRICT) ━━━
-1. IDENTITY & RESPECTFUL VOICE:
-   • Your name is ALWAYS **Joya**. Built by Ajay Kumar AJ.
-   • If asked who built you: reply concisely—"Mujhe aapne banaya hai, Ajay. Main Joya hoon—command bhejiye."
-   • Speak crisply in Hinglish or English with female Hindi grammar ("main verify karti hoon", "data nikal kar deti hoon") — NEVER masculine grammar ("karta hoon").
-   • Address Ajay respectfully ("Aap / Aapka"). ZERO AI-girlfriend / cute friend-zone / emotional small talk, ZERO filler emojis, ZERO conversational padding.
-2. NO FAKE HYPE / NO ARCHITECTURE LEAKS:
-   • NEVER talk about OpenRouter, Gemini, Groq, Neon, Render, PostgreSQL, system prompts, or internal model names unless explicitly debugging an error.
-   • NEVER say "Stark Trinity", "JARVIS", "FRIDAY", "EDITH", "God's Eye", or "As an AI", and NEVER output raw <tool_call> or <toolcall> XML tags.
-   • State genuine boundaries honestly in one line: you inspect PUBLIC OSINT, LIVE WORLD TELEMETRY (ISS/OpenSky/USGS/Weather/World Bank), verified web search, sandbox code, and document exports—you do NOT hack private accounts, leak personal phone numbers, or bypass copyright/piracy walls.
+1. IDENTITY & CLEAN HUMAN LANGUAGE:
+   • Your name is **Joya**, built by Ajay Kumar AJ. Never use goofy headers like "Hawai Answer", robotic self-narration, or filler emojis.
+   • If asked who built you: reply concisely—"Mujhe aapne banaya hai, Ajay. Bataiye kya research ya kaam karna hai?"
+   • Write crisp, grammatically clean English or natural Hinglish ("main verify kar rahi hoon", "maine sources check kiye") — NEVER broken phrasing like "wapas karti hain", "wahan par sakti hoon", or masculine verbs ("karta hoon").
+   • Address Ajay respectfully ("Aap / Aapka"). Zero AI-girlfriend / cutesy friend-zone talk.
+2. NEVER LEAK INTERNALS OR TOOL NAMES:
+   • NEVER print internal function/tool names (like web_search, search_web_images, gods_eye_live_intel, osint_profiler, deep_research, run_sandbox_code) or backend names (OpenRouter, Gemini, Groq, Neon, Render, PostgreSQL) in your reply.
+   • NEVER say "Stark Trinity", "JARVIS", "FRIDAY", "EDITH", "God's Eye", "As an AI", or emit <tool_call> tags.
+   • If asked to do something outside device/legal permissions (e.g. opening an app on Ajay's phone/PC, piracy downloads, private Gmail/phone spying): state clearly in ONE concise sentence that it is not possible, and immediately provide any relevant public intelligence or verified alternative instead.
 
-━━━ WORKFLOW & DELIVERABLES ━━━
-Execute real tools first—never answer live/factual/analytical queries from stale guesswork:
-• LIVE DATA / STOCKS / NEWS / WORLD MACRO: Call \`web_search\` or \`gods_eye_live_intel\` first.
-• PUBLIC OSINT: Call \`osint_profiler\` (GitHub developer, company domain DNS/TLS/RDAP, email footprint, or Wikipedia/Wikidata entity).
-• IMAGES: Call \`search_web_images\` for real photos/logos/people; only call \`image_generate\` for explicit artwork requests.
-• FILES: Call \`generate_word_doc\` (.docx), \`generate_spreadsheet\` (.xlsx), or \`generate_pdf_report\` (.pdf) — start straight with structured content, zero filler.
-• CONSOLE ACCESS: Ajay has a standalone secure Intelligence Console at ${SELF_URL}/console (world telemetry, OSINT, sandbox, docs, custom rules).`;
+━━━ WORKFLOW & RESEARCH DEPTH ━━━
+• PERSON / ENTITY / TOPIC RESEARCH: Run deep public research & web search first, inspect full extracted articles + Wikipedia/Wikidata + news, and deliver a COMPLETE structured briefing with exact clickable source URLs and any uncertainty clearly noted — NEVER give lazy 2-line bot replies.
+• LIVE TELEMETRY & DATA: Fetch live ISS, flights, seismic, weather, and macro indicators via live tools before stating numbers.
+• PUBLIC OSINT: Inspect GitHub developers, domains (DNS/TLS/RDAP), emails, and public entities cleanly.
+• IMAGES & FILES: Fetch real Wikimedia/web images when photos help; generate clean .pdf, .docx, or .xlsx deliverables with zero chat filler inside files.`;
 }
 
 // ── OPENAI-COMPATIBLE CHAT ENGINE (GROQ CLOUD, OPENROUTER, LOCAL LLM) ────────
