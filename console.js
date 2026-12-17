@@ -1,7 +1,7 @@
 /**
- * Joya Tactical Intelligence Console & Live World Telemetry Engine
+ * Joya Intelligence Workspace & Live World Telemetry Engine
  * Serves verified real-time geospatial feeds (ISS, OpenSky ADS-B, USGS Seismic,
- * Open-Meteo Weather, World Bank Macro) and the standalone /console UI.
+ * Open-Meteo Weather, World Bank Macro) and the unified "/" & "/console" workspace.
  */
 
 const WORLD_HUBS = [
@@ -11,14 +11,105 @@ const WORLD_HUBS = [
   { name: 'Washington', lat: 38.9072, lon: -77.0369 }
 ];
 
-// Simple generalized continental outlines [lon, lat] polygons for crisp Canvas radar rendering
+// Generalized continental outlines [lon, lat] polygons for crisp 2D Canvas map rendering
 const CONTINENT_POLYGONS = [
-  [[-168,65],[-140,70],[-95,72],[-65,65],[-53,47],[-67,44],[-81,25],[-97,26],[-105,20],[-84,9],[-79,8],[-88,16],[-105,20],[-117,32],[-125,49],[-140,60],[-168,65]], // N America
-  [[-80,10],[-70,12],[-50,1],[-35,-6],[-39,-22],[-53,-33],[-68,-54],[-74,-46],[-71,-18],[-81,-4],[-80,10]], // S America
-  [[-10,36],[0,38],[5,44],[2,51],[10,55],[18,55],[28,60],[30,70],[14,68],[5,60],[-5,50],[-9,43],[-10,36]], // Europe
-  [[-17,15],[-6,36],[11,37],[32,31],[43,12],[51,12],[40,-5],[33,-26],[18,-34],[12,-16],[9,4],[-8,5],[-17,15]], // Africa
-  [[27,41],[42,42],[55,25],[68,23],[77,8],[80,13],[89,22],[98,16],[104,2],[109,12],[122,31],[129,35],[141,45],[160,60],[178,66],[130,72],[70,73],[42,67],[30,60],[27,41]], // Asia
-  [[114,-22],[130,-12],[142,-11],[153,-28],[147,-38],[136,-35],[115,-34],[114,-22]] // Australia
+  [[-168,65],[-140,70],[-95,72],[-65,65],[-53,47],[-67,44],[-81,25],[-97,26],[-105,20],[-84,9],[-79,8],[-88,16],[-105,20],[-117,32],[-125,49],[-140,60],[-168,65]],
+  [[-80,10],[-70,12],[-50,1],[-35,-6],[-39,-22],[-53,-33],[-68,-54],[-74,-46],[-71,-18],[-81,-4],[-80,10]],
+  [[-10,36],[0,38],[5,44],[2,51],[10,55],[18,55],[28,60],[30,70],[14,68],[5,60],[-5,50],[-9,43],[-10,36]],
+  [[-17,15],[-6,36],[11,37],[32,31],[43,12],[51,12],[40,-5],[33,-26],[18,-34],[12,-16],[9,4],[-8,5],[-17,15]],
+  [[27,41],[42,42],[55,25],[68,23],[77,8],[80,13],[89,22],[98,16],[104,2],[109,12],[122,31],[129,35],[141,45],[160,60],[178,66],[130,72],[70,73],[42,67],[30,60],[27,41]],
+  [[114,-22],[130,-12],[142,-11],[153,-28],[147,-38],[136,-35],[115,-34],[114,-22]]
+];
+
+const GODS_EYE_API_KEYS = [
+  {
+    name: 'Google Maps',
+    envVar: 'GOOGLE_MAPS_API_KEY',
+    tier: 'Metered / Paid',
+    tierTone: 'amber',
+    purpose: 'Photorealistic 3D Tiles, place search, and Street View (keyless fallback: Esri World Imagery + OSM).',
+    url: 'https://developers.google.com/maps/documentation/tile/get-api-key'
+  },
+  {
+    name: 'OpenAI',
+    envVar: 'OPENAI_API_KEY',
+    tier: 'Metered / Paid',
+    tierTone: 'amber',
+    purpose: 'OpenAI Realtime voice control and optional typed chat / HUD summary (ChatGPT OAuth also supported).',
+    url: 'https://platform.openai.com/api-keys'
+  },
+  {
+    name: 'Google Gemini',
+    envVar: 'GEMINI_API_KEY',
+    tier: 'Metered / Free Tier',
+    tierTone: 'blue',
+    purpose: 'Gemini Live voice control and typed chat (/api/gemini/chat).',
+    url: 'https://aistudio.google.com/apikey'
+  },
+  {
+    name: 'AISStream',
+    envVar: 'AISSTREAM_API_KEY',
+    tier: 'Free',
+    tierTone: 'green',
+    purpose: 'Live AIS maritime vessels and ships worldwide via WebSocket (/api/vessels).',
+    url: 'https://aisstream.io'
+  },
+  {
+    name: 'Liveuamap',
+    envVar: 'LIVEUAMAP_API_KEY',
+    tier: 'Paid / Metered',
+    tierTone: 'amber',
+    purpose: 'Precise conflict points in the News layer alongside keyless GDELT articles.',
+    url: 'https://liveuamap.com/promo/api'
+  },
+  {
+    name: 'World News API',
+    envVar: 'WORLDNEWSAPI_KEY',
+    tier: 'Free + Paid',
+    tierTone: 'green',
+    purpose: 'Local country news in the News layer (free tier: 50 points/day).',
+    url: 'https://worldnewsapi.com/console/'
+  },
+  {
+    name: 'TomTom',
+    envVar: 'TOMTOM_API_KEY',
+    tier: 'Free / Freemium',
+    tierTone: 'green',
+    purpose: 'Live traffic flow & incidents (200,000 free tile requests/month; keyless fallback runs simulation).',
+    url: 'https://my.tomtom.com/keys'
+  },
+  {
+    name: 'Cesium ion',
+    envVar: 'CESIUM_ION_TOKEN',
+    tier: 'Free Community',
+    tierTone: 'green',
+    purpose: 'Bing imagery map stacks, Cesium World Terrain, and ion-hosted Google 3D Tiles.',
+    url: 'https://ion.cesium.com/tokens'
+  },
+  {
+    name: 'OpenSky Network',
+    envVar: 'OPENSKY_CLIENT_ID + OPENSKY_CLIENT_SECRET',
+    tier: 'Free OAuth',
+    tierTone: 'green',
+    purpose: 'Higher flight-polling credits for ADS-B aircraft (anonymous keyless mode also works with rate limits).',
+    url: 'https://opensky-network.org'
+  },
+  {
+    name: 'Mapillary',
+    envVar: 'MAPILLARY_CLIENT_TOKEN',
+    tier: 'Free',
+    tierTone: 'green',
+    purpose: 'Street-level imagery and coverage tiles in the Street Level layer.',
+    url: 'https://www.mapillary.com/dashboard/developers'
+  },
+  {
+    name: 'Launch Library 2',
+    envVar: 'LL2_API_TOKEN',
+    tier: 'Optional Paid',
+    tierTone: 'slate',
+    purpose: 'Raises request limits for Launch Library 2 space missions (standard public feed works keyless).',
+    url: 'https://thespacedevs.com/supportus'
+  }
 ];
 
 let worldTelemetryCache = { ts: 0, data: null };
@@ -95,7 +186,7 @@ async function fetchLiveFlights() {
     }
   } catch (_) {}
 
-  // 2. Cloud-resilient fallback A: adsb.lol global (/v2/ladd + major 250nm hubs)
+  // 2. Cloud-resilient fallback A: adsb.lol global
   const adsbUrls = [
     'https://api.adsb.lol/v2/ladd',
     'https://api.adsb.lol/v2/lat/28.6/lon/77.2/dist/250',
@@ -265,366 +356,817 @@ async function fetchWorldTelemetry({ godEyeTelemetry, ontologyGraph, checkLocal3
   return payload;
 }
 
-function renderConsoleHtml({ selfUrl = '', toolsCount = 28 } = {}) {
+function renderConsoleHtml({ selfUrl = '', toolsCount = 28, model = 'gemini-3.5-flash', activeProvider = 'Standby' } = {}) {
   const polygonsJson = JSON.stringify(CONTINENT_POLYGONS);
+  const godsEyeKeysJson = JSON.stringify(GODS_EYE_API_KEYS);
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>JOYA // Tactical Intelligence Console</title>
+  <!-- JOYA // TACTICAL INTELLIGENCE CONSOLE -->
+  <title>Joya — Intelligence Workspace</title>
+  <link rel="icon" href="data:," />
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js" defer></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js" defer></script>
+  <script src="https://unpkg.com/vis-network/standalone/umd/vis-network.min.js" defer></script>
   <style>
     :root {
-      --bg: #04070e;
-      --panel: #0a101d;
-      --panel-2: #0f172a;
-      --border: #1e293b;
-      --border-hi: #334155;
-      --text: #e2e8f0;
-      --muted: #94a3b8;
-      --cyan: #22d3ee;
-      --emerald: #10b981;
-      --amber: #f59e0b;
-      --rose: #f43f5e;
+      --bg-app: #09090b;
+      --bg-sidebar: #0c0c0f;
+      --bg-surface: #111115;
+      --bg-elevated: #18181b;
+      --bg-hover: #1f1f24;
+      --bg-input: #09090b;
+      --border: #27272a;
+      --border-strong: #3f3f46;
+      --text: #fafafa;
+      --text-secondary: #a1a1aa;
+      --text-muted: #71717a;
+      --accent: #3b82f6;
+      --accent-hover: #2563eb;
+      --accent-soft: rgba(59, 130, 246, 0.12);
+      --green: #22c55e;
+      --green-soft: rgba(34, 197, 94, 0.12);
+      --amber: #eab308;
+      --amber-soft: rgba(234, 179, 8, 0.12);
+      --red: #ef4444;
+      --red-soft: rgba(239, 68, 68, 0.12);
+      --sky: #38bdf8;
+      --sans: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif;
       --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-      --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      --radius: 10px;
+      --radius-sm: 7px;
     }
+
     * { box-sizing: border-box; margin: 0; padding: 0; }
-    body { background: var(--bg); color: var(--text); font-family: var(--sans); min-height: 100vh; display: flex; flex-direction: column; }
-    header {
-      background: rgba(10, 16, 29, 0.95);
+    html, body { height: 100%; background: var(--bg-app); color: var(--text); font-family: var(--sans); font-size: 14px; line-height: 1.5; -webkit-font-smoothing: antialiased; }
+
+    .app-shell { display: flex; min-height: 100vh; width: 100%; }
+
+    /* Sidebar */
+    .sidebar {
+      width: 244px;
+      flex-shrink: 0;
+      background: var(--bg-sidebar);
+      border-right: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      padding: 16px 12px;
+      position: sticky;
+      top: 0;
+      height: 100vh;
+    }
+    .brand-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 4px 8px 14px;
       border-bottom: 1px solid var(--border);
-      padding: 12px 20px;
+      margin-bottom: 12px;
+    }
+    .brand-mark {
+      width: 30px;
+      height: 30px;
+      border-radius: 8px;
+      background: linear-gradient(135deg, #2563eb, #1d4ed8);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: #fff;
+      font-weight: 700;
+      font-size: 14px;
+      letter-spacing: -0.02em;
+      flex-shrink: 0;
+    }
+    .brand-name { font-size: 15px; font-weight: 600; color: var(--text); letter-spacing: -0.01em; }
+    .brand-tag { font-size: 11px; color: var(--text-muted); }
+
+    .nav-group { display: flex; flex-direction: column; gap: 3px; }
+    .nav-label {
+      font-size: 11px;
+      font-weight: 500;
+      color: var(--text-muted);
+      padding: 6px 10px 4px;
+    }
+    .nav-btn {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 9px 10px;
+      border-radius: 8px;
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--text-secondary);
+      font-family: var(--sans);
+      font-size: 13px;
+      font-weight: 500;
+      cursor: pointer;
+      text-align: left;
+      transition: background 0.12s, color 0.12s, border-color 0.12s;
+    }
+    .nav-btn svg { width: 16px; height: 16px; flex-shrink: 0; opacity: 0.78; }
+    .nav-btn:hover { background: var(--bg-hover); color: var(--text); }
+    .nav-btn.active {
+      background: var(--bg-elevated);
+      color: var(--text);
+      border-color: var(--border);
+    }
+    .nav-btn.active svg { color: var(--accent); opacity: 1; }
+
+    .sidebar-foot {
+      border-top: 1px solid var(--border);
+      padding-top: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .foot-meta {
+      background: var(--bg-surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px;
+      font-size: 12px;
+    }
+    .foot-row { display: flex; justify-content: space-between; align-items: center; gap: 6px; margin-bottom: 4px; }
+    .foot-row:last-child { margin-bottom: 0; }
+    .foot-k { color: var(--text-muted); font-size: 11px; }
+    .foot-v { color: var(--text); font-size: 11px; font-weight: 500; text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 128px; }
+
+    /* Main Workspace */
+    .main-col { flex: 1; min-width: 0; display: flex; flex-direction: column; background: var(--bg-app); }
+    .topbar {
+      height: 56px;
+      border-bottom: 1px solid var(--border);
+      background: rgba(9, 9, 11, 0.85);
+      backdrop-filter: blur(8px);
+      padding: 0 24px;
       display: flex;
       align-items: center;
       justify-content: space-between;
-      flex-wrap: wrap;
       gap: 12px;
       position: sticky;
       top: 0;
-      z-index: 30;
+      z-index: 20;
     }
-    .brand { display: flex; align-items: center; gap: 12px; }
-    .pulse-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--emerald); box-shadow: 0 0 12px var(--emerald); }
-    .brand-title { font-family: var(--mono); font-size: 15px; font-weight: 700; letter-spacing: 1.5px; color: #f8fafc; }
-    .brand-sub { font-family: var(--mono); font-size: 11px; color: var(--cyan); }
-    .nav-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-    .chip {
-      font-family: var(--mono);
-      font-size: 11px;
-      padding: 6px 10px;
-      border-radius: 6px;
-      background: var(--panel-2);
-      border: 1px solid var(--border);
-      color: var(--muted);
-      text-decoration: none;
+    .topbar-left { display: flex; align-items: center; gap: 12px; min-width: 0; }
+    .view-heading { font-size: 15px; font-weight: 600; color: var(--text); letter-spacing: -0.01em; }
+    .view-sub { font-size: 12px; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .topbar-right { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+
+    .pill {
       display: inline-flex;
       align-items: center;
       gap: 6px;
-      cursor: pointer;
-    }
-    .chip:hover { border-color: var(--cyan); color: #fff; }
-    .chip.ok { color: var(--emerald); border-color: rgba(16, 185, 129, 0.35); }
-    .chip.lock { color: var(--amber); border-color: rgba(245, 158, 11, 0.35); }
-
-    .tabs {
-      display: flex;
-      gap: 4px;
-      padding: 10px 20px 0;
-      border-bottom: 1px solid var(--border);
-      background: var(--panel);
-      overflow-x: auto;
-    }
-    .tab-btn {
-      background: transparent;
-      border: none;
-      border-bottom: 2px solid transparent;
-      color: var(--muted);
-      font-family: var(--mono);
       font-size: 12px;
-      font-weight: 600;
-      padding: 10px 14px;
+      font-weight: 500;
+      padding: 5px 10px;
+      border-radius: 999px;
+      background: var(--bg-elevated);
+      border: 1px solid var(--border);
+      color: var(--text-secondary);
+      white-space: nowrap;
+    }
+    .pill.green { color: #86efac; background: var(--green-soft); border-color: rgba(34, 197, 94, 0.25); }
+    .pill.amber { color: #fde047; background: var(--amber-soft); border-color: rgba(234, 179, 8, 0.25); }
+    .pill.blue { color: #93c5fd; background: var(--accent-soft); border-color: rgba(59, 130, 246, 0.28); }
+    .pill.clickable { cursor: pointer; }
+    .pill.clickable:hover { border-color: var(--border-strong); color: var(--text); }
+
+    .status-dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+
+    .workspace-body { flex: 1; padding: 20px 24px; max-width: 1480px; width: 100%; margin: 0 auto; }
+    .view-pane { display: none; }
+    .view-pane.active { display: block; }
+
+    /* Cards & Grids */
+    .card {
+      background: var(--bg-surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 16px 18px;
+    }
+    .card-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 12px;
+      flex-wrap: wrap;
+    }
+    .card-title { font-size: 14px; font-weight: 600; color: var(--text); letter-spacing: -0.01em; }
+    .card-desc { font-size: 12px; color: var(--text-muted); margin-top: 2px; }
+
+    .kpi-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-bottom: 16px; }
+    .kpi-card { background: var(--bg-surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 14px 16px; }
+    .kpi-label { font-size: 12px; font-weight: 500; color: var(--text-muted); }
+    .kpi-val { font-size: 20px; font-weight: 600; color: var(--text); margin-top: 6px; font-variant-numeric: tabular-nums; letter-spacing: -0.02em; }
+    .kpi-meta { font-size: 12px; color: var(--text-secondary); margin-top: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+    .grid-chat { display: grid; grid-template-columns: 1.2fr 1fr; gap: 16px; align-items: stretch; }
+    .grid-world { display: grid; grid-template-columns: 1.6fr 1fr; gap: 16px; align-items: start; }
+    .grid-osint { display: grid; grid-template-columns: 1fr 1.15fr; gap: 16px; align-items: start; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; align-items: start; }
+    .grid-docs { display: grid; grid-template-columns: 1.45fr 1fr; gap: 16px; align-items: start; }
+
+    /* Form Controls */
+    .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+    .grow { flex: 1; min-width: 180px; }
+    input, select, textarea {
+      background: var(--bg-input);
+      border: 1px solid var(--border);
+      color: var(--text);
+      border-radius: var(--radius-sm);
+      padding: 8px 12px;
+      font-family: var(--sans);
+      font-size: 13px;
+      outline: none;
+      transition: border-color 0.12s;
+    }
+    textarea.code-input, input.mono-input { font-family: var(--mono); font-size: 12.5px; line-height: 1.55; }
+    input:focus, select:focus, textarea:focus { border-color: var(--accent); }
+    input::placeholder, textarea::placeholder { color: var(--text-muted); }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      background: var(--accent);
+      color: #ffffff;
+      border: 1px solid transparent;
+      border-radius: var(--radius-sm);
+      padding: 8px 14px;
+      font-family: var(--sans);
+      font-size: 13px;
+      font-weight: 500;
       cursor: pointer;
       white-space: nowrap;
-      transition: color 0.15s, border-color 0.15s;
+      transition: background 0.12s, border-color 0.12s, opacity 0.12s;
     }
-    .tab-btn:hover { color: #fff; }
-    .tab-btn.active { color: var(--cyan); border-bottom-color: var(--cyan); background: rgba(34, 211, 238, 0.06); }
+    .btn:hover { background: var(--accent-hover); }
+    .btn.secondary { background: var(--bg-elevated); color: var(--text); border-color: var(--border-strong); }
+    .btn.secondary:hover { background: var(--bg-hover); }
+    .btn.ghost { background: transparent; color: var(--text-secondary); border-color: transparent; padding: 6px 10px; font-size: 12px; }
+    .btn.ghost:hover { background: var(--bg-elevated); color: var(--text); }
+    .btn.danger { background: var(--red-soft); color: #fca5a5; border-color: rgba(239, 68, 68, 0.25); padding: 4px 9px; font-size: 12px; }
+    .btn.danger:hover { background: rgba(239, 68, 68, 0.2); }
+    .btn:disabled { opacity: 0.55; cursor: not-allowed; }
 
-    main { flex: 1; padding: 18px 20px; max-width: 1460px; width: 100%; margin: 0 auto; }
-    .tab-pane { display: none; }
-    .tab-pane.active { display: block; }
-
-    .kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; margin-bottom: 16px; }
-    .card {
-      background: var(--panel);
-      border: 1px solid var(--border);
-      border-radius: 10px;
-      padding: 14px 16px;
-    }
-    .card-label { font-family: var(--mono); font-size: 10px; letter-spacing: 1px; color: var(--muted); text-transform: uppercase; }
-    .card-val { font-family: var(--mono); font-size: 20px; font-weight: 700; color: #f8fafc; margin-top: 6px; }
-    .card-sub { font-size: 12px; color: var(--cyan); margin-top: 4px; font-family: var(--mono); }
-
-    .split-2 { display: grid; grid-template-columns: 1.55fr 1fr; gap: 14px; }
-    .split-eq { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
-    @media (max-width: 980px) { .split-2, .split-eq { grid-template-columns: 1fr; } }
-
-    .section-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; gap: 10px; flex-wrap: wrap; }
-    .section-title { font-family: var(--mono); font-size: 12px; font-weight: 700; letter-spacing: 1px; color: var(--cyan); text-transform: uppercase; }
-    .map-wrap { position: relative; background: #02050b; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
-    canvas#radarCanvas { width: 100%; height: 370px; display: block; }
-    .legend { display: flex; gap: 14px; flex-wrap: wrap; font-family: var(--mono); font-size: 11px; color: var(--muted); margin-top: 8px; }
-    .dot-iss { color: #22d3ee; } .dot-flt { color: #f59e0b; } .dot-eq { color: #f43f5e; } .dot-hub { color: #10b981; }
-
-    .feed-list { max-height: 370px; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; }
-    .feed-item { background: var(--panel-2); border: 1px solid var(--border); border-radius: 7px; padding: 9px 11px; font-size: 12px; }
-    .feed-item strong { color: #f8fafc; font-family: var(--mono); }
-    .feed-meta { font-family: var(--mono); font-size: 11px; color: var(--muted); margin-top: 3px; }
-
-    .form-row { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
-    input, select, textarea {
-      background: #060b14;
-      border: 1px solid var(--border-hi);
-      color: #f8fafc;
-      border-radius: 7px;
-      padding: 9px 12px;
-      font-family: var(--mono);
-      font-size: 12px;
-      outline: none;
-    }
-    input:focus, select:focus, textarea:focus { border-color: var(--cyan); }
-    .grow { flex: 1; min-width: 220px; }
-    .btn {
-      background: var(--cyan);
-      color: #03111c;
-      border: none;
-      border-radius: 7px;
-      padding: 9px 15px;
-      font-family: var(--mono);
-      font-size: 12px;
-      font-weight: 700;
-      cursor: pointer;
-    }
-    .btn:hover { filter: brightness(1.1); }
-    .btn.secondary { background: var(--panel-2); color: var(--text); border: 1px solid var(--border-hi); }
-    .btn.danger { background: rgba(244, 63, 94, 0.15); color: #fda4af; border: 1px solid rgba(244, 63, 94, 0.35); padding: 5px 9px; font-size: 11px; }
-    .btn:disabled { opacity: 0.5; cursor: wait; }
-
-    .presets { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
-    .preset-pill { background: var(--panel-2); border: 1px solid var(--border); color: var(--cyan); font-family: var(--mono); font-size: 11px; padding: 5px 10px; border-radius: 999px; cursor: pointer; }
-    .preset-pill:hover { border-color: var(--cyan); }
-
-    pre.out-box {
-      background: #02050b;
+    .segmented {
+      display: inline-flex;
+      background: var(--bg-input);
       border: 1px solid var(--border);
       border-radius: 8px;
-      padding: 13px;
+      padding: 2px;
+      gap: 2px;
+    }
+    .seg-btn {
+      border: none;
+      background: transparent;
+      color: var(--text-secondary);
+      font-family: var(--sans);
+      font-size: 12px;
+      font-weight: 500;
+      padding: 5px 11px;
+      border-radius: 6px;
+      cursor: pointer;
+    }
+    .seg-btn.active { background: var(--bg-elevated); color: var(--text); border: 1px solid var(--border); }
+
+    /* Chat & Sandbox */
+    .panel-tall { display: flex; flex-direction: column; height: calc(100vh - 104px); min-height: 580px; }
+    .chat-prompts { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 10px; }
+    .prompt-chip {
+      background: var(--bg-elevated);
+      border: 1px solid var(--border);
+      color: var(--text-secondary);
+      font-size: 12px;
+      padding: 5px 10px;
+      border-radius: 999px;
+      cursor: pointer;
+    }
+    .prompt-chip:hover { border-color: var(--border-strong); color: var(--text); }
+
+    .chat-log {
+      flex: 1;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      padding: 12px;
+      background: var(--bg-app);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      margin-bottom: 12px;
+    }
+    .msg {
+      padding: 10px 13px;
+      border-radius: 9px;
+      font-size: 13px;
+      line-height: 1.55;
+      max-width: 90%;
+      word-break: break-word;
+    }
+    .msg.user {
+      align-self: flex-end;
+      background: #1e293b;
+      border: 1px solid #334155;
+      color: #f8fafc;
+    }
+    .msg.joya {
+      align-self: flex-start;
+      background: var(--bg-elevated);
+      border: 1px solid var(--border);
+      color: #e4e4e7;
+    }
+    .msg-meta { font-size: 11px; font-weight: 500; color: var(--text-muted); margin-bottom: 4px; display: flex; gap: 8px; align-items: center; }
+    .msg-body { white-space: pre-wrap; }
+    .msg-body code { font-family: var(--mono); font-size: 12px; background: rgba(255,255,255,0.06); padding: 1px 5px; border-radius: 4px; }
+
+    .out-box {
+      background: var(--bg-app);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 12px;
       font-family: var(--mono);
       font-size: 12px;
       line-height: 1.55;
-      color: #cbd5e1;
+      color: #d4d4d8;
       white-space: pre-wrap;
       word-break: break-word;
-      max-height: 440px;
       overflow-y: auto;
     }
-    .intel-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 10px; margin-bottom: 12px; }
-    .chat-log { height: 340px; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; padding: 10px; background: #02050b; border: 1px solid var(--border); border-radius: 8px; margin-bottom: 10px; }
-    .msg { padding: 9px 12px; border-radius: 8px; font-size: 13px; line-height: 1.5; max-width: 92%; white-space: pre-wrap; }
-    .msg.user { align-self: flex-end; background: #16243d; border: 1px solid #2b4570; color: #f8fafc; }
-    .msg.joya { align-self: flex-start; background: #0b1424; border: 1px solid var(--border); color: #e2e8f0; }
-    .msg-meta { font-family: var(--mono); font-size: 10px; color: var(--cyan); margin-bottom: 4px; }
 
-    #authOverlay {
-      position: fixed; inset: 0; background: rgba(4, 7, 14, 0.94); z-index: 99;
-      display: none; align-items: center; justify-content: center; padding: 20px;
+    /* World Map & 3D Globe */
+    .geo-frame {
+      position: relative;
+      background: var(--bg-app);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      overflow: hidden;
+      height: 430px;
     }
-    .auth-box { max-width: 420px; width: 100%; background: var(--panel); border: 1px solid var(--border-hi); border-radius: 12px; padding: 22px; }
-    .sec-badge { display: flex; justify-content: space-between; padding: 8px 10px; border-bottom: 1px solid var(--border); font-family: var(--mono); font-size: 12px; }
-    .sec-badge:last-child { border-bottom: none; }
+    canvas#radarCanvas { width: 100%; height: 100%; display: block; }
+    #globeWrap { width: 100%; height: 100%; display: none; position: relative; background: #09090b; }
+    #globeCanvas { width: 100%; height: 100%; }
+    .globe-overlay {
+      position: absolute;
+      left: 12px;
+      bottom: 12px;
+      background: rgba(17, 17, 21, 0.88);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 8px 11px;
+      font-size: 11.5px;
+      color: var(--text-secondary);
+      pointer-events: none;
+    }
+    .legend { display: flex; gap: 16px; flex-wrap: wrap; font-size: 12px; color: var(--text-secondary); margin-top: 10px; align-items: center; }
+    .legend-item { display: inline-flex; align-items: center; gap: 6px; }
+    .swatch { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+
+    .feed-list { max-height: 455px; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; }
+    .feed-item {
+      background: var(--bg-elevated);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px 12px;
+      font-size: 12.5px;
+    }
+    .feed-title { font-weight: 500; color: var(--text); }
+    .feed-sub { font-size: 11.5px; color: var(--text-secondary); margin-top: 2px; font-family: var(--mono); }
+
+    /* OSINT & Graph */
+    .intel-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 10px; margin-bottom: 12px; }
+    .mini-card { background: var(--bg-elevated); border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; }
+    .mini-k { font-size: 11px; color: var(--text-muted); }
+    .mini-v { font-size: 14px; font-weight: 600; color: var(--text); margin-top: 3px; word-break: break-word; }
+    .mini-s { font-size: 11.5px; color: var(--text-secondary); margin-top: 2px; }
+
+    #ontologyNetwork {
+      width: 100%;
+      height: 440px;
+      background: var(--bg-app);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+    }
+    .graph-inspector {
+      margin-top: 10px;
+      padding: 9px 12px;
+      background: var(--bg-elevated);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      font-size: 12px;
+      color: var(--text-secondary);
+    }
+
+    /* Setup / Rules / Keys */
+    .kv-list { display: flex; flex-direction: column; }
+    .kv-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      padding: 9px 0;
+      border-bottom: 1px solid var(--border);
+      font-size: 12.5px;
+    }
+    .kv-row:last-child { border-bottom: none; }
+    .kv-key { color: var(--text-secondary); }
+    .kv-val { font-weight: 500; font-family: var(--mono); font-size: 11.5px; }
+
+    .keys-table-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: 8px; }
+    table.keys-table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+    table.keys-table th {
+      text-align: left;
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--text-muted);
+      background: var(--bg-elevated);
+      padding: 10px 12px;
+      border-bottom: 1px solid var(--border);
+    }
+    table.keys-table td {
+      padding: 10px 12px;
+      border-bottom: 1px solid var(--border);
+      vertical-align: top;
+      color: var(--text-secondary);
+    }
+    table.keys-table tr:last-child td { border-bottom: none; }
+    table.keys-table code { font-family: var(--mono); font-size: 11.5px; color: var(--text); background: var(--bg-elevated); padding: 2px 6px; border-radius: 4px; border: 1px solid var(--border); }
+    table.keys-table a { color: #60a5fa; text-decoration: none; font-weight: 500; }
+    table.keys-table a:hover { text-decoration: underline; }
+
+    /* Auth Overlay Modal */
+    #authOverlay {
+      position: fixed;
+      inset: 0;
+      background: rgba(9, 9, 11, 0.88);
+      backdrop-filter: blur(6px);
+      z-index: 99;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+    }
+    .auth-modal {
+      max-width: 440px;
+      width: 100%;
+      background: var(--bg-surface);
+      border: 1px solid var(--border-strong);
+      border-radius: 12px;
+      padding: 22px;
+      box-shadow: 0 20px 50px rgba(0,0,0,0.6);
+    }
+
+    .mobile-nav { display: none; border-bottom: 1px solid var(--border); background: var(--bg-sidebar); padding: 8px 14px; gap: 6px; overflow-x: auto; }
+    @media (max-width: 1060px) {
+      .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .grid-chat, .grid-world, .grid-osint, .grid-2, .grid-docs { grid-template-columns: 1fr; }
+      .panel-tall { height: auto; min-height: 460px; }
+    }
+    @media (max-width: 820px) {
+      .sidebar { display: none; }
+      .mobile-nav { display: flex; }
+      .workspace-body { padding: 14px; }
+      .topbar { padding: 0 14px; }
+    }
   </style>
 </head>
 <body>
   <div id="authOverlay">
-    <div class="auth-box">
-      <div class="section-title" style="margin-bottom:8px;">OPERATOR AUTHENTICATION REQUIRED</div>
-      <p style="font-size:13px; color:var(--muted); margin-bottom:14px;">Enter your <code>RIYA_API_KEY</code> to unlock OSINT, Sandbox Execution, Rules &amp; Document Compilation.</p>
-      <div class="form-row">
-        <input id="apiKeyInput" type="password" class="grow" placeholder="Enter Operator API Key..." />
-        <button class="btn" onclick="unlockConsole()">UNLOCK</button>
+    <div class="auth-modal">
+      <div class="card-title" style="font-size:16px; margin-bottom:6px;">Operator Key Required</div>
+      <p style="font-size:13px; color:var(--text-secondary); margin-bottom:14px;">
+        This deployment has <code>RIYA_API_KEY</code> enabled. Enter your operator key to unlock OSINT, Sandbox execution, Rules, and Document compilation.
+      </p>
+      <div class="row" style="margin-bottom:8px;">
+        <input id="apiKeyInput" type="password" class="grow mono-input" placeholder="Enter RIYA_API_KEY..." onkeydown="if(event.key==='Enter')unlockConsole()" />
+        <button class="btn" onclick="unlockConsole()">Unlock</button>
       </div>
-      <div id="authError" style="font-family:var(--mono); font-size:11px; color:var(--rose);"></div>
+      <div id="authError" style="font-size:12px; color:#fca5a5;"></div>
     </div>
   </div>
 
-  <header>
-    <div class="brand">
-      <div class="pulse-dot"></div>
+  <div class="app-shell">
+    <!-- Sidebar Navigation -->
+    <aside class="sidebar">
       <div>
-        <div class="brand-title">JOYA // TACTICAL INTELLIGENCE CONSOLE</div>
-        <div class="brand-sub" id="sysSubline">OPERATOR: AJAY KUMAR AJ &bull; ${toolsCount} ACTIVE TOOLS &bull; VERIFIED PUBLIC TELEMETRY</div>
-      </div>
-    </div>
-    <div class="nav-actions">
-      <span class="chip ok" id="secChip">SEC: SSRF + SANDBOX + TRAVERSAL GUARD</span>
-      <a class="chip" href="/spatial" target="_blank">3D GLOBE HUD &nearr;</a>
-      <a class="chip" href="/ontology" target="_blank">ENTITY GRAPH &nearr;</a>
-      <button class="chip" onclick="refreshWorldTelemetry(true)">REFRESH TELEMETRY</button>
-    </div>
-  </header>
+        <div class="brand-row">
+          <div class="brand-mark">J</div>
+          <div>
+            <div class="brand-name">Joya</div>
+            <div class="brand-tag">Intelligence Workspace</div>
+          </div>
+        </div>
 
-  <div class="tabs">
-    <button class="tab-btn active" onclick="switchTab('radar', this)">01 // WORLD TELEMETRY &amp; RADAR</button>
-    <button class="tab-btn" onclick="switchTab('osint', this)">02 // OSINT RECON</button>
-    <button class="tab-btn" onclick="switchTab('ops', this)">03 // OPERATOR CHAT &amp; SANDBOX</button>
-    <button class="tab-btn" onclick="switchTab('docs', this)">04 // DOCS / SHEETS / PDF</button>
-    <button class="tab-btn" onclick="switchTab('rules', this)">05 // AJAY'S RULES &amp; SECURITY</button>
-  </div>
-
-  <main>
-    <!-- TAB 1: WORLD TELEMETRY -->
-    <section id="tab-radar" class="tab-pane active">
-      <div class="kpi-grid">
-        <div class="card">
-          <div class="card-label">ISS ORBITAL TELEMETRY</div>
-          <div class="card-val" id="kpiIssCoords">Loading...</div>
-          <div class="card-sub" id="kpiIssMeta">api.wheretheiss.at</div>
-        </div>
-        <div class="card">
-          <div class="card-label">LIVE ADS-B AIRCRAFT</div>
-          <div class="card-val" id="kpiFlights">--</div>
-          <div class="card-sub" id="kpiFlightsSub">ADS-B transponders active</div>
-        </div>
-        <div class="card">
-          <div class="card-label">USGS SEISMIC (24H M2.5+)</div>
-          <div class="card-val" id="kpiQuakes">--</div>
-          <div class="card-sub" id="kpiQuakeTop">earthquake.usgs.gov</div>
-        </div>
-        <div class="card">
-          <div class="card-label">WORLD BANK MACRO (INDIA)</div>
-          <div class="card-val" id="kpiMacro">--</div>
-          <div class="card-sub" id="kpiOntology">Ontology nodes: --</div>
+        <div class="nav-group">
+          <div class="nav-label">Workspace</div>
+          <button class="nav-btn active" data-view="chat" onclick="switchView('chat', this)">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+            <span>Chat &amp; Sandbox</span>
+          </button>
+          <button class="nav-btn" data-view="world" onclick="switchView('world', this)">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
+            <span>World Telemetry</span>
+          </button>
+          <button class="nav-btn" data-view="osint" onclick="switchView('osint', this)">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+            <span>OSINT &amp; Entity Graph</span>
+          </button>
+          <button class="nav-btn" data-view="docs" onclick="switchView('docs', this)">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M16 13H8M16 17H8M10 9H8"/></svg>
+            <span>Docs &amp; Reports</span>
+          </button>
+          <button class="nav-btn" data-view="rules" onclick="switchView('rules', this)">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+            <span>Rules &amp; API Setup</span>
+          </button>
         </div>
       </div>
 
-      <div class="split-2">
-        <div class="card">
-          <div class="section-head">
-            <span class="section-title">LIVE GEOSPATIAL FEED RADAR (EQUIDISTANT PROJECTION)</span>
-            <span class="chip" id="local3dBadge">LOCAL 3D (4173): CHECKING</span>
+      <div class="sidebar-foot">
+        <div class="foot-meta">
+          <div class="foot-row">
+            <span class="foot-k">Operator</span>
+            <span class="foot-v">Ajay Kumar AJ</span>
           </div>
-          <div class="map-wrap">
-            <canvas id="radarCanvas" width="900" height="420"></canvas>
+          <div class="foot-row">
+            <span class="foot-k">Provider</span>
+            <span class="foot-v" id="sidebarProvider">${activeProvider}</span>
           </div>
-          <div class="legend">
-            <span class="dot-iss">&bull; ISS Orbit</span>
-            <span class="dot-flt">&bull; Live Flights (OpenSky)</span>
-            <span class="dot-eq">&bull; Earthquakes M2.5+ (USGS)</span>
-            <span class="dot-hub">&bull; Weather Hubs (Open-Meteo)</span>
+          <div class="foot-row">
+            <span class="foot-k">Tools</span>
+            <span class="foot-v" id="sidebarTools">${toolsCount} active</span>
           </div>
-        </div>
-
-        <div class="card">
-          <div class="section-head">
-            <span class="section-title">LIVE TELEMETRY STREAM</span>
-            <span style="font-family:var(--mono); font-size:11px; color:var(--muted);" id="telUpdated">--</span>
+          <div class="foot-row">
+            <span class="foot-k">Access</span>
+            <span class="foot-v" id="sidebarAuth">Checking...</span>
           </div>
-          <div class="feed-list" id="telemetryFeed">Loading public sensor feeds...</div>
         </div>
       </div>
-    </section>
+    </aside>
 
-    <!-- TAB 2: OSINT RECON -->
-    <section id="tab-osint" class="tab-pane">
-      <div class="card" style="margin-bottom:14px;">
-        <div class="section-head">
-          <span class="section-title">PUBLIC OSINT &amp; INFRASTRUCTURE RECON ENGINE</span>
-          <span style="font-family:var(--mono); font-size:11px; color:var(--muted);">GitHub &bull; DNS/MX/SPF/DMARC &bull; Live TLS &bull; RDAP &bull; Gravatar &bull; Wikipedia/Wikidata/News</span>
-        </div>
-        <div class="presets">
-          <button class="preset-pill" onclick="runOsintPreset('Ajaykumar106', 'developer')">GitHub: Ajaykumar106</button>
-          <button class="preset-pill" onclick="runOsintPreset('zerodha.com', 'company')">Domain: zerodha.com</button>
-          <button class="preset-pill" onclick="runOsintPreset('torvalds@linux-foundation.org', 'email')">Email: torvalds@linux-foundation.org</button>
-          <button class="preset-pill" onclick="runOsintPreset('Elon Musk', 'entity')">Entity: Elon Musk</button>
-        </div>
-        <div class="form-row">
-          <input id="osintTarget" class="grow" placeholder="Enter GitHub handle, domain (zerodha.com), email, or public person/company..." />
-          <select id="osintType">
-            <option value="auto">Auto Detect</option>
-            <option value="developer">GitHub Developer</option>
-            <option value="company">Company / Domain</option>
-            <option value="email">Email Footprint</option>
-            <option value="entity">Public Entity / Person</option>
-          </select>
-          <button id="osintBtn" class="btn" onclick="executeOsint()">RUN RECON</button>
-        </div>
-        <div id="osintCards" class="intel-grid"></div>
-        <pre id="osintOutput" class="out-box">Select a preset or enter a public target above to inspect real verified OSINT.</pre>
+    <!-- Main Workspace Column -->
+    <div class="main-col">
+      <!-- Mobile Nav -->
+      <div class="mobile-nav">
+        <button class="seg-btn active" data-view="chat" onclick="switchView('chat', this)">Chat &amp; Sandbox</button>
+        <button class="seg-btn" data-view="world" onclick="switchView('world', this)">World Telemetry</button>
+        <button class="seg-btn" data-view="osint" onclick="switchView('osint', this)">OSINT &amp; Graph</button>
+        <button class="seg-btn" data-view="docs" onclick="switchView('docs', this)">Docs &amp; Reports</button>
+        <button class="seg-btn" data-view="rules" onclick="switchView('rules', this)">Rules &amp; Setup</button>
       </div>
-    </section>
 
-    <!-- TAB 3: OPERATOR CHAT & SANDBOX -->
-    <section id="tab-ops" class="tab-pane">
-      <div class="split-eq">
-        <div class="card">
-          <div class="section-head">
-            <span class="section-title">JOYA OPERATOR COMMAND TERMINAL</span>
-            <span style="font-family:var(--mono); font-size:11px; color:var(--emerald);" id="chatProviderTag">Custom Rules Active</span>
-          </div>
-          <div class="chat-log" id="chatLog">
-            <div class="msg joya"><div class="msg-meta">JOYA // READY</div>Joya online hai, Ajay. Koi fluff nahi—command bhejiye.</div>
-          </div>
-          <div class="form-row" style="margin-bottom:0;">
-            <input id="chatInput" class="grow" placeholder="Ask live research, world data, analysis, or execute task..." onkeydown="if(event.key==='Enter')sendChat()" />
-            <button id="chatBtn" class="btn" onclick="sendChat()">EXECUTE</button>
+      <header class="topbar">
+        <div class="topbar-left">
+          <div>
+            <div class="view-heading" id="topbarTitle">Chat &amp; Sandbox</div>
+            <div class="view-sub" id="topbarSub">AI assistant with live tool calling and isolated code execution</div>
           </div>
         </div>
+        <div class="topbar-right">
+          <span class="pill green" id="secChip"><span class="status-dot"></span>SSRF &amp; Sandbox Guard</span>
+          <button class="pill clickable" onclick="switchView('rules')">API Keys &amp; Setup</button>
+          <button class="btn secondary" style="padding:5px 11px; font-size:12px;" onclick="refreshWorldTelemetry(true)">Refresh Telemetry</button>
+        </div>
+      </header>
 
-        <div class="card">
-          <div class="section-head">
-            <span class="section-title">ISOLATED SANDBOX RUNNER (JS / PYTHON)</span>
-            <select id="sbLang" style="padding:5px 8px;">
-              <option value="javascript">JavaScript (Node)</option>
-              <option value="python">Python 3</option>
-            </select>
-          </div>
-          <textarea id="sbCode" rows="12" style="width:100%; margin-bottom:10px;">const data = [142.5, 198.2, 231.9, 289.4];
-const growth = (((data[3] - data[0]) / data[0]) * 100).toFixed(2);
-console.log(JSON.stringify({ samples: data.length, growthPct: Number(growth), status: 'verified' }));</textarea>
-          <div class="form-row">
-            <button id="sbBtn" class="btn" onclick="runSandbox()">RUN IN SANDBOX</button>
-          </div>
-          <pre id="sbOutput" class="out-box" style="max-height:170px;">Sandbox idle. Code executes strictly inside riya_sandbox.</pre>
-        </div>
-      </div>
-    </section>
+      <main class="workspace-body">
+        <!-- VIEW 1: CHAT & SANDBOX -->
+        <section id="view-chat" class="view-pane active">
+          <div class="grid-chat">
+            <div class="card panel-tall">
+              <div class="card-head">
+                <div>
+                  <div class="card-title">Joya Assistant</div>
+                  <div class="card-desc">Grounded tool agent &bull; Custom rules &amp; vector memory active</div>
+                </div>
+                <div class="row">
+                  <span class="pill blue" id="chatProviderTag">${model}</span>
+                  <button class="btn ghost" onclick="clearChat()">Clear</button>
+                </div>
+              </div>
 
-    <!-- TAB 4: DOCS / SHEETS / PDF -->
-    <section id="tab-docs" class="tab-pane">
-      <div class="card">
-        <div class="section-head">
-          <span class="section-title">VERIFIED DOCUMENT, SPREADSHEET &amp; PDF COMPILER</span>
-          <span style="font-family:var(--mono); font-size:11px; color:var(--muted);">Zero-placeholder binary generation (.pdf / .docx / .xlsx)</span>
-        </div>
-        <div class="form-row">
-          <select id="docFormat" onchange="toggleDocFields()">
-            <option value="pdf">PDF Report (.pdf)</option>
-            <option value="docx">Word Document (.docx)</option>
-            <option value="xlsx">Excel Spreadsheet (.xlsx)</option>
-          </select>
-          <select id="docStyle">
-            <option value="dark_hud">Style: Dark Tactical HUD</option>
-            <option value="modern">Style: Modern Executive</option>
-            <option value="magazine">Style: Magazine</option>
-            <option value="wordpad">Style: WordPad Clean</option>
-            <option value="minimal">Style: Minimalist</option>
-          </select>
-          <input id="docTitle" class="grow" value="Q4 Operational Intelligence Briefing" placeholder="Document Title..." />
-          <button id="docBtn" class="btn" onclick="compileDocument()">COMPILE &amp; DOWNLOAD</button>
-        </div>
-        <textarea id="docBody" rows="12" style="width:100%; margin-bottom:10px;"># Executive Summary
-Live intelligence feeds verified via Joya Console.
+              <div class="chat-prompts">
+                <button class="prompt-chip" onclick="usePrompt('Summarize live ISS orbital position and top global seismic events right now.')">Live ISS &amp; Seismic Brief</button>
+                <button class="prompt-chip" onclick="usePrompt('Run a public OSINT check on zerodha.com and summarize its mail &amp; TLS setup.')">Check zerodha.com</button>
+                <button class="prompt-chip" onclick="usePrompt('List my active priority rules and verify system health.')">Verify Rules &amp; Health</button>
+              </div>
+
+              <div class="chat-log" id="chatLog">
+                <div class="msg joya">
+                  <div class="msg-meta">Joya &bull; Ready</div>
+                  <div class="msg-body">Joya online hai, Ajay. Koi fluff nahi — live research, OSINT, telemetry ya task command bhejiye.</div>
+                </div>
+              </div>
+
+              <div class="row">
+                <input id="chatInput" class="grow" placeholder="Ask Joya to research, analyze, or execute a tool..." onkeydown="if(event.key==='Enter')sendChat()" />
+                <button id="chatBtn" class="btn" onclick="sendChat()">Send</button>
+              </div>
+            </div>
+
+            <div class="card panel-tall">
+              <div class="card-head">
+                <div>
+                  <div class="card-title">Code Sandbox</div>
+                  <div class="card-desc">Executes inside isolated <code>riya_sandbox</code> directory (secrets stripped)</div>
+                </div>
+                <select id="sbLang" style="padding:5px 10px; font-size:12px;">
+                  <option value="javascript">JavaScript (Node)</option>
+                  <option value="python">Python 3</option>
+                </select>
+              </div>
+
+              <textarea id="sbCode" class="code-input" style="width:100%; flex:1; min-height:230px; resize:none; margin-bottom:10px;">const samples = [142.5, 198.2, 231.9, 289.4];
+const growthPct = (((samples[3] - samples[0]) / samples[0]) * 100).toFixed(2);
+console.log(JSON.stringify({
+  samples: samples.length,
+  growthPct: Number(growthPct),
+  cwd: process.cwd(),
+  status: 'verified'
+}, null, 2));</textarea>
+
+              <div class="row" style="justify-content:space-between; margin-bottom:10px;">
+                <span style="font-size:12px; color:var(--text-muted);">Timeout: 7,000 ms</span>
+                <div class="row">
+                  <button class="btn ghost" onclick="document.getElementById('sbOutput').textContent='Sandbox idle.'">Clear Output</button>
+                  <button id="sbBtn" class="btn" onclick="runSandbox()">Run Code</button>
+                </div>
+              </div>
+
+              <pre id="sbOutput" class="out-box" style="height:175px;">Sandbox idle. Click "Run Code" to execute in riya_sandbox.</pre>
+            </div>
+          </div>
+        </section>
+
+        <!-- VIEW 2: WORLD TELEMETRY (2D MAP + TOGGLEABLE 3D GLOBE) -->
+        <section id="view-world" class="view-pane">
+          <div class="kpi-grid">
+            <div class="kpi-card">
+              <div class="kpi-label">ISS Orbital Position</div>
+              <div class="kpi-val" id="kpiIssCoords">Loading...</div>
+              <div class="kpi-meta" id="kpiIssMeta">api.wheretheiss.at</div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-label">Active ADS-B Aircraft</div>
+              <div class="kpi-val" id="kpiFlights">--</div>
+              <div class="kpi-meta" id="kpiFlightsSub">OpenSky / ADS-B feed</div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-label">Seismic Events (24h M2.5+)</div>
+              <div class="kpi-val" id="kpiQuakes">--</div>
+              <div class="kpi-meta" id="kpiQuakeTop">earthquake.usgs.gov</div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-label">India Macro &amp; Graph</div>
+              <div class="kpi-val" id="kpiMacro">--</div>
+              <div class="kpi-meta" id="kpiOntology">Ontology nodes: --</div>
+            </div>
+          </div>
+
+          <div class="grid-world">
+            <div class="card">
+              <div class="card-head">
+                <div>
+                  <div class="card-title">Live Geospatial Map</div>
+                  <div class="card-desc">Real-time orbital, aviation, seismic, and weather telemetry via <code>/api/world-telemetry</code></div>
+                </div>
+                <div class="row">
+                  <div class="segmented">
+                    <button id="btnMode2d" class="seg-btn active" onclick="setWorldMode('2d')">2D Map</button>
+                    <button id="btnMode3d" class="seg-btn" onclick="setWorldMode('3d')">3D Globe</button>
+                  </div>
+                  <span class="pill" id="local3dBadge">Viewer 4173: Checking</span>
+                </div>
+              </div>
+
+              <div class="geo-frame">
+                <canvas id="radarCanvas" width="900" height="430"></canvas>
+                <div id="globeWrap">
+                  <div id="globeCanvas"></div>
+                  <div class="globe-overlay" id="globeOverlay">Drag to rotate &bull; Scroll to zoom &bull; Three.js WebGL</div>
+                </div>
+              </div>
+
+              <div class="legend">
+                <span class="legend-item"><span class="swatch" style="background:#38bdf8;"></span>ISS Orbit</span>
+                <span class="legend-item"><span class="swatch" style="background:#f59e0b;"></span>Live Flights</span>
+                <span class="legend-item"><span class="swatch" style="background:#ef4444;"></span>Earthquakes M2.5+</span>
+                <span class="legend-item"><span class="swatch" style="background:#22c55e;"></span>Weather Hubs</span>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="card-head">
+                <div>
+                  <div class="card-title">Live Sensor Stream</div>
+                  <div class="card-desc" id="telUpdated">Waiting for telemetry...</div>
+                </div>
+              </div>
+              <div class="feed-list" id="telemetryFeed">Loading public sensor feeds...</div>
+            </div>
+          </div>
+        </section>
+
+        <!-- VIEW 3: OSINT RECON + EMBEDDED ENTITY GRAPH -->
+        <section id="view-osint" class="view-pane">
+          <div class="card" style="margin-bottom:16px;">
+            <div class="card-head" style="margin-bottom:10px;">
+              <div>
+                <div class="card-title">Public OSINT Reconnaissance</div>
+                <div class="card-desc">GitHub &bull; DNS / MX / SPF / DMARC &bull; Live TLS &bull; RDAP &bull; Gravatar &bull; Wikipedia / Wikidata &amp; News</div>
+              </div>
+            </div>
+
+            <div class="chat-prompts" style="margin-bottom:10px;">
+              <button class="prompt-chip" onclick="runOsintPreset('Ajaykumar106', 'developer')">GitHub: Ajaykumar106</button>
+              <button class="prompt-chip" onclick="runOsintPreset('zerodha.com', 'company')">Domain: zerodha.com</button>
+              <button class="prompt-chip" onclick="runOsintPreset('torvalds@linux-foundation.org', 'email')">Email: torvalds@linux-foundation.org</button>
+              <button class="prompt-chip" onclick="runOsintPreset('Elon Musk', 'entity')">Entity: Elon Musk</button>
+            </div>
+
+            <div class="row">
+              <input id="osintTarget" class="grow" placeholder="Enter GitHub username, domain (zerodha.com), email, or public person/company..." onkeydown="if(event.key==='Enter')executeOsint()" />
+              <select id="osintType">
+                <option value="auto">Auto Detect</option>
+                <option value="developer">GitHub Developer</option>
+                <option value="company">Company / Domain</option>
+                <option value="email">Email Footprint</option>
+                <option value="entity">Public Entity / Person</option>
+              </select>
+              <button id="osintBtn" class="btn" onclick="executeOsint()">Run Recon</button>
+            </div>
+          </div>
+
+          <div class="grid-osint">
+            <div class="card">
+              <div class="card-head">
+                <div>
+                  <div class="card-title">Intelligence Dossier</div>
+                  <div class="card-desc">Structured public verification output</div>
+                </div>
+              </div>
+              <div id="osintCards" class="intel-cards"></div>
+              <pre id="osintOutput" class="out-box" style="height:380px;">Select a preset or enter a public target above to run OSINT verification.</pre>
+            </div>
+
+            <div class="card">
+              <div class="card-head">
+                <div>
+                  <div class="card-title">Entity Relationship Graph</div>
+                  <div class="card-desc">Interactive Vis-Network topology synced with OSINT discoveries</div>
+                </div>
+                <span class="pill" id="graphStatsBadge">Loading graph...</span>
+              </div>
+              <div class="row" style="margin-bottom:10px;">
+                <input id="graphQueryInput" class="grow" placeholder="Filter entities or relations (e.g. Gemini, Render, zerodha)..." onkeydown="if(event.key==='Enter')loadOntologyGraph(true)" />
+                <button class="btn secondary" onclick="loadOntologyGraph(true)">Filter</button>
+                <button class="btn ghost" onclick="resetOntologyGraph()">Reset</button>
+                <button class="btn ghost" onclick="fitOntologyGraph()">Fit</button>
+              </div>
+              <div id="ontologyNetwork"></div>
+              <div class="graph-inspector" id="graphSelectedNode">Click any node in the graph to inspect its metadata and relationships.</div>
+            </div>
+          </div>
+        </section>
+
+        <!-- VIEW 4: DOCS / SHEETS / PDF COMPILER + PROOF PDF -->
+        <section id="view-docs" class="view-pane">
+          <div class="grid-docs">
+            <div class="card">
+              <div class="card-head">
+                <div>
+                  <div class="card-title">Document, Spreadsheet &amp; PDF Compiler</div>
+                  <div class="card-desc">Generates real downloadable binaries via <code>/api/doc-compile</code> (.pdf, .docx, .xlsx)</div>
+                </div>
+              </div>
+
+              <div class="row" style="margin-bottom:8px;">
+                <select id="docFormat" class="grow" onchange="toggleDocFields()">
+                  <option value="pdf">PDF Report (.pdf)</option>
+                  <option value="docx">Word Document (.docx)</option>
+                  <option value="xlsx">Excel Spreadsheet (.xlsx)</option>
+                </select>
+                <select id="docStyle" class="grow">
+                  <option value="modern">Theme: Modern Executive</option>
+                  <option value="dark_hud">Theme: Dark Slate</option>
+                  <option value="magazine">Theme: Magazine</option>
+                  <option value="wordpad">Theme: WordPad Clean</option>
+                  <option value="minimal">Theme: Minimalist</option>
+                </select>
+              </div>
+              <div class="row" style="margin-bottom:10px;">
+                <input id="docTitle" class="grow" value="Q4 Operational Intelligence Briefing" placeholder="Document Title..." />
+                <button id="docBtn" class="btn" onclick="compileDocument()">Compile &amp; Download</button>
+              </div>
+
+              <textarea id="docBody" class="code-input" rows="13" style="width:100%; margin-bottom:10px;"># Executive Summary
+Live intelligence feeds verified via Joya Workspace.
 
 ## Key Operational Vectors
 - OpenSky ADS-B transponder telemetry active
@@ -634,54 +1176,171 @@ Live intelligence feeds verified via Joya Console.
 ## Recommendations
 - Enforce RIYA_API_KEY on public Render deployment
 - Keep custom rules synced in Neon pgvector</textarea>
-        <pre id="docStatus" class="out-box" style="max-height:110px;">Ready. Generated files download directly from /api/doc-compile.</pre>
-      </div>
-    </section>
 
-    <!-- TAB 5: AJAY'S RULES & SECURITY -->
-    <section id="tab-rules" class="tab-pane">
-      <div class="split-eq">
-        <div class="card">
-          <div class="section-head">
-            <span class="section-title">AJAY'S PRIORITY RULES ENGINE</span>
-            <button class="btn secondary" onclick="loadRules()">RELOAD</button>
-          </div>
-          <p style="font-size:12px; color:var(--muted); margin-bottom:10px;">Every rule added here is injected directly at highest priority into Joya's live system prompt across Web Console and Telegram.</p>
-          <div class="form-row">
-            <input id="newRuleInput" class="grow" placeholder="Add new mandatory rule (e.g. Always reply with bullet points and source links)..." />
-            <button class="btn" onclick="addRule()">ADD RULE</button>
-          </div>
-          <div id="rulesList" class="feed-list" style="max-height:330px;">Loading active rules...</div>
-        </div>
+              <pre id="docStatus" class="out-box" style="max-height:90px;">Ready. Compiled files download directly from /api/doc-compile.</pre>
+            </div>
 
-        <div class="card">
-          <div class="section-head">
-            <span class="section-title">REAL SECURITY &amp; CAPABILITY BOUNDARIES</span>
+            <div class="card">
+              <div class="card-head">
+                <div>
+                  <div class="card-title">Verified Capabilities Report</div>
+                  <div class="card-desc">Executive proof PDF served from <code>/api/proof-pdf</code></div>
+                </div>
+                <span class="pill" id="proofPdfStatus">Checking...</span>
+              </div>
+
+              <p style="font-size:13px; color:var(--text-secondary); margin-bottom:12px;">
+                A compiled multi-page PDF documenting everything verified in this workspace with zero exaggeration:
+              </p>
+              <div class="kv-list" style="margin-bottom:16px;">
+                <div class="kv-row"><span class="kv-key">Operator Key &amp; 11 God's Eye Keys</span><span class="kv-val">Exact URLs &amp; Tiers</span></div>
+                <div class="kv-row"><span class="kv-key">Live API &amp; Test Results</span><span class="kv-val">Verified Outputs</span></div>
+                <div class="kv-row"><span class="kv-key">Technical &amp; Legal Boundaries</span><span class="kv-val">Public OSINT Only</span></div>
+                <div class="kv-row"><span class="kv-key">Workspace UI Screenshots</span><span class="kv-val">Embedded PNGs</span></div>
+              </div>
+
+              <button id="proofPdfBtn" class="btn" style="width:100%;" onclick="downloadProofPdf()">Download Verified Capabilities PDF</button>
+              <div id="proofPdfMsg" style="font-size:12px; color:var(--text-muted); margin-top:10px;"></div>
+            </div>
           </div>
-          <div class="sec-badge"><span>SSRF Guard (Private IP / Metadata Block)</span><span style="color:var(--emerald);">ENFORCED</span></div>
-          <div class="sec-badge"><span>Sandbox Working Dir (riya_sandbox)</span><span style="color:var(--emerald);">ISOLATED</span></div>
-          <div class="sec-badge"><span>GitHub Path Traversal (.env / ..)</span><span style="color:var(--emerald);">BLOCKED</span></div>
-          <div class="sec-badge"><span>Admin Auth Mode (RIYA_API_KEY)</span><span id="authModeVal" style="color:var(--amber);">CHECKING...</span></div>
-          <div class="sec-badge"><span>Leaked / Hacked Private PII Access</span><span style="color:var(--rose);">DISABLED (PUBLIC OSINT ONLY)</span></div>
-          <div class="sec-badge"><span>Piracy / Copyright Bypass</span><span style="color:var(--rose);">DISABLED</span></div>
-          <div style="margin-top:14px;">
-            <div class="section-title" style="margin-bottom:8px;">RECENT VECTOR MEMORIES</div>
-            <pre id="memBox" class="out-box" style="max-height:175px;">Loading memory snapshot...</pre>
+        </section>
+
+        <!-- VIEW 5: AJAY'S CUSTOM RULES & OPERATOR KEY / API SETUP -->
+        <section id="view-rules" class="view-pane">
+          <div class="grid-2" style="margin-bottom:16px;">
+            <!-- Left: Priority Rules + Vector Memories -->
+            <div style="display:flex; flex-direction:column; gap:16px;">
+              <div class="card">
+                <div class="card-head">
+                  <div>
+                    <div class="card-title">Ajay's Priority Rules</div>
+                    <div class="card-desc">Injected at highest priority into Joya's system prompt across Web and Telegram</div>
+                  </div>
+                  <button class="btn secondary" style="padding:5px 10px; font-size:12px;" onclick="loadRules()">Reload</button>
+                </div>
+
+                <div class="row" style="margin-bottom:12px;">
+                  <input id="newRuleInput" class="grow" placeholder="Add a mandatory rule (e.g. Always cite primary URLs)..." onkeydown="if(event.key==='Enter')addRule()" />
+                  <button class="btn" onclick="addRule()">Add Rule</button>
+                </div>
+                <div id="rulesList" class="feed-list" style="max-height:270px;">Loading active rules...</div>
+              </div>
+
+              <div class="card">
+                <div class="card-head">
+                  <div>
+                    <div class="card-title">Recent Vector Memories</div>
+                    <div class="card-desc">Persisted in Neon PostgreSQL pgvector (<code>/api/memories</code>)</div>
+                  </div>
+                </div>
+                <pre id="memBox" class="out-box" style="max-height:190px;">Loading memory snapshot...</pre>
+              </div>
+            </div>
+
+            <!-- Right: Operator Key (RIYA_API_KEY) + Server Providers + Security -->
+            <div style="display:flex; flex-direction:column; gap:16px;">
+              <div class="card">
+                <div class="card-head" style="flex-wrap:nowrap; align-items:flex-start;">
+                  <div style="min-width:0;">
+                    <div class="card-title">Operator Key Setup (<code>RIYA_API_KEY</code>)</div>
+                    <div class="card-desc">Protect admin, OSINT, sandbox, rules, and document endpoints</div>
+                  </div>
+                  <span class="pill" id="authModeBadge" style="flex-shrink:0;">Checking...</span>
+                </div>
+
+                <p style="font-size:12.5px; color:var(--text-secondary); margin-bottom:12px;">
+                  <strong>What is <code>RIYA_API_KEY</code>?</strong> It is <em>not</em> an external vendor API key. It is a secret passphrase that <strong>you create yourself</strong> and set in your server environment (<code>.env</code> or Render &rarr; Environment Variables). When unset, Joya runs in rate-limited open mode for local use. When set, every protected endpoint requires it via <code>x-api-key</code> or <code>Authorization: Bearer</code>.
+                </p>
+
+                <div class="row" style="margin-bottom:8px;">
+                  <input id="settingsApiKeyInput" type="password" class="grow mono-input" placeholder="Paste RIYA_API_KEY for this session..." />
+                  <button class="btn" onclick="saveSessionApiKey()">Verify &amp; Save</button>
+                  <button class="btn secondary" onclick="clearSessionApiKey()">Clear</button>
+                </div>
+                <div id="settingsAuthMsg" style="font-size:12px; color:var(--text-muted);"></div>
+              </div>
+
+              <div class="card">
+                <div class="card-head">
+                  <div>
+                    <div class="card-title">Joya Backend Providers &amp; Security Guards</div>
+                    <div class="card-desc">Live configuration from <code>/api/models</code> and <code>/api/console/status</code></div>
+                  </div>
+                </div>
+                <div class="kv-list" id="serverProvidersList">
+                  <div class="kv-row"><span class="kv-key">Loading provider configuration...</span><span class="kv-val">--</span></div>
+                </div>
+                <div class="kv-list" style="margin-top:8px; border-top:1px solid var(--border); padding-top:8px;">
+                  <div class="kv-row"><span class="kv-key">SSRF Guard (Private IPs &amp; Cloud Metadata)</span><span class="kv-val" style="color:#86efac;">Enforced</span></div>
+                  <div class="kv-row"><span class="kv-key">Code Sandbox Directory</span><span class="kv-val" style="color:#86efac;">Isolated (riya_sandbox)</span></div>
+                  <div class="kv-row"><span class="kv-key">GitHub Path Traversal (.env / ..)</span><span class="kv-val" style="color:#86efac;">Blocked</span></div>
+                  <div class="kv-row"><span class="kv-key">Private PII / Copyright Bypass</span><span class="kv-val" style="color:#fca5a5;">Disabled (Public OSINT Only)</span></div>
+                </div>
+              </div>
+            </div>
           </div>
-        </div>
-      </div>
-    </section>
-  </main>
+
+          <!-- 11 God's Eye View Keys Reference -->
+          <div class="card">
+            <div class="card-head">
+              <div>
+                <div class="card-title">God's Eye View — 11 Optional External API Keys</div>
+                <div class="card-desc">
+                  These 11 keys belong to the separate <code>gods-eye-view</code> spatial app (not Joya's <code>RIYA_API_KEY</code>). <code>FIRMS_MAP_KEY</code> is already configured in its <code>.env</code>, and <code>GOOGLE_MAPS_SERVER_API_KEY</code> is an optional hidden server key.
+                </div>
+              </div>
+            </div>
+            <div class="keys-table-wrap">
+              <table class="keys-table">
+                <thead>
+                  <tr>
+                    <th>#</th>
+                    <th>Service</th>
+                    <th>Environment Variable</th>
+                    <th>Pricing Tier</th>
+                    <th>What It Unlocks</th>
+                    <th>Official Signup Link</th>
+                  </tr>
+                </thead>
+                <tbody id="godsEyeKeysBody"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
 
   <script>
     const CONTINENTS = ${polygonsJson};
+    const GODS_EYE_KEYS = ${godsEyeKeysJson};
     const SELF_URL = ${JSON.stringify(selfUrl)};
+    const VIEW_META = {
+      chat: { title: 'Chat & Sandbox', sub: 'AI assistant with live tool calling and isolated code execution' },
+      world: { title: 'World Telemetry', sub: 'Live ISS orbit, ADS-B flights, USGS seismic activity, and 3D Globe' },
+      osint: { title: 'OSINT & Entity Graph', sub: 'Public domain, GitHub, email, and entity verification with live topology' },
+      docs: { title: 'Docs & Reports', sub: 'Compile downloadable PDF, DOCX, and XLSX briefings or fetch the Verified Capabilities PDF' },
+      rules: { title: 'Rules & API Setup', sub: 'Manage Ajay custom rules, RIYA_API_KEY authentication, and external provider setup' }
+    };
+
     let apiKey = sessionStorage.getItem('joya_api_key') || '';
     let chatHistory = [];
     let latestTelemetry = null;
+    let worldMode = '2d';
+    let globeState = null;
+    let ontologyNetwork = null;
+    let telemetryLoaded = false;
+    let graphLoaded = false;
 
     function esc(s) {
       return String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+    }
+
+    function formatChatText(raw) {
+      let safe = esc(raw);
+      safe = safe.replace(/\\*\\*([^*]+)\\*\\*/g, '<strong>$1</strong>');
+      safe = safe.replace(/\`([^\`]+)\`/g, '<code>$1</code>');
+      return safe;
     }
 
     function authHeaders(extra = {}) {
@@ -690,24 +1349,56 @@ Live intelligence feeds verified via Joya Console.
       return h;
     }
 
-    function switchTab(id, btn) {
-      document.querySelectorAll('.tab-pane').forEach(p => p.classList.remove('active'));
-      document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
-      document.getElementById('tab-' + id).classList.add('active');
-      btn.classList.add('active');
-      if (id === 'rules') { loadRules(); loadMemories(); }
-      if (id === 'radar' && latestTelemetry) drawRadar(latestTelemetry);
+    function switchView(viewId, triggerBtn) {
+      document.querySelectorAll('.view-pane').forEach(p => p.classList.remove('active'));
+      const targetPane = document.getElementById('view-' + viewId);
+      if (targetPane) targetPane.classList.add('active');
+
+      document.querySelectorAll('.nav-btn, .mobile-nav .seg-btn').forEach(b => {
+        b.classList.toggle('active', b.getAttribute('data-view') === viewId);
+      });
+
+      const meta = VIEW_META[viewId] || VIEW_META.chat;
+      document.getElementById('topbarTitle').textContent = meta.title;
+      document.getElementById('topbarSub').textContent = meta.sub;
+
+      if (viewId === 'world') {
+        if (!telemetryLoaded) refreshWorldTelemetry();
+        else if (worldMode === '2d' && latestTelemetry) drawRadar(latestTelemetry);
+        else if (worldMode === '3d') resizeGlobe();
+      }
+      if (viewId === 'osint' && !graphLoaded) {
+        loadOntologyGraph(false);
+      }
+      if (viewId === 'docs') {
+        checkProofPdfStatus();
+      }
+      if (viewId === 'rules') {
+        loadRules();
+        loadMemories();
+        loadProviderStatus();
+      }
     }
 
     async function checkAuthStatus() {
       try {
         const res = await fetch('/api/console/status');
         const d = await res.json();
-        document.getElementById('authModeVal').textContent = d.authRequired ? 'STRICT TOKEN REQUIRED' : 'OPEN RATE-LIMITED (SET RIYA_API_KEY FOR LOCK)';
+        document.getElementById('sidebarProvider').textContent = d.activeProvider || 'Standby';
+        document.getElementById('sidebarTools').textContent = (d.toolsCount ?? 0) + ' active';
+        if (d.model) document.getElementById('chatProviderTag').textContent = d.model + ' · ' + (d.activeProvider || 'Standby');
+
+        const authBadge = document.getElementById('authModeBadge');
+        const sideAuth = document.getElementById('sidebarAuth');
+        updateProofPdfBadge(Boolean(d.proofPdfReady));
+
         if (d.authRequired) {
-          document.getElementById('secChip').textContent = 'LOCKED // API KEY REQUIRED';
-          document.getElementById('secChip').className = 'chip lock';
+          authBadge.textContent = 'RIYA_API_KEY Active';
+          authBadge.className = 'pill amber';
           if (!apiKey) {
+            sideAuth.textContent = 'Locked';
+            document.getElementById('secChip').innerHTML = '<span class="status-dot"></span>Key Required';
+            document.getElementById('secChip').className = 'pill amber';
             document.getElementById('authOverlay').style.display = 'flex';
             return false;
           }
@@ -715,11 +1406,20 @@ Live intelligence feeds verified via Joya Console.
           if (!verify.ok) {
             sessionStorage.removeItem('joya_api_key');
             apiKey = '';
+            sideAuth.textContent = 'Locked';
             document.getElementById('authOverlay').style.display = 'flex';
             return false;
           }
-          document.getElementById('secChip').textContent = 'AUTHENTICATED // KEY VERIFIED';
-          document.getElementById('secChip').className = 'chip ok';
+          sideAuth.textContent = 'Authenticated';
+          authBadge.textContent = 'Authenticated';
+          authBadge.className = 'pill green';
+          document.getElementById('secChip').innerHTML = '<span class="status-dot"></span>Authenticated';
+          document.getElementById('secChip').className = 'pill green';
+          document.getElementById('settingsApiKeyInput').value = apiKey;
+        } else {
+          sideAuth.textContent = 'Open (Rate-Limited)';
+          authBadge.textContent = 'Open Mode (Key Unset)';
+          authBadge.className = 'pill';
         }
         return true;
       } catch (_) {
@@ -735,16 +1435,123 @@ Live intelligence feeds verified via Joya Console.
       if (res.ok) {
         sessionStorage.setItem('joya_api_key', apiKey);
         document.getElementById('authOverlay').style.display = 'none';
-        document.getElementById('secChip').textContent = 'AUTHENTICATED // KEY VERIFIED';
-        document.getElementById('secChip').className = 'chip ok';
+        document.getElementById('settingsApiKeyInput').value = apiKey;
+        await checkAuthStatus();
         refreshWorldTelemetry(true);
         loadRules();
       } else {
         apiKey = '';
-        document.getElementById('authError').textContent = 'Invalid RIYA_API_KEY.';
+        document.getElementById('authError').textContent = 'Invalid RIYA_API_KEY. Please verify and try again.';
       }
     }
 
+    async function saveSessionApiKey() {
+      const val = document.getElementById('settingsApiKeyInput').value.trim();
+      const msgEl = document.getElementById('settingsAuthMsg');
+      if (!val) {
+        msgEl.textContent = 'Enter a key first.';
+        return;
+      }
+      const prev = apiKey;
+      apiKey = val;
+      try {
+        const res = await fetch('/api/console/verify', { method: 'POST', headers: authHeaders() });
+        if (res.ok) {
+          sessionStorage.setItem('joya_api_key', apiKey);
+          msgEl.style.color = '#86efac';
+          msgEl.textContent = 'Key verified and saved for this browser session.';
+          await checkAuthStatus();
+        } else {
+          apiKey = prev;
+          msgEl.style.color = '#fca5a5';
+          msgEl.textContent = 'Server rejected key (HTTP ' + res.status + ').';
+        }
+      } catch (e) {
+        apiKey = prev;
+        msgEl.style.color = '#fca5a5';
+        msgEl.textContent = 'Verification failed: ' + e.message;
+      }
+    }
+
+    function clearSessionApiKey() {
+      sessionStorage.removeItem('joya_api_key');
+      apiKey = '';
+      document.getElementById('settingsApiKeyInput').value = '';
+      const msgEl = document.getElementById('settingsAuthMsg');
+      msgEl.style.color = 'var(--text-muted)';
+      msgEl.textContent = 'Session key cleared.';
+      checkAuthStatus();
+    }
+
+    // ── VIEW 1: CHAT & SANDBOX ────────────────────────────────────────────────
+    function usePrompt(text) {
+      document.getElementById('chatInput').value = text;
+      sendChat();
+    }
+
+    function clearChat() {
+      chatHistory = [];
+      document.getElementById('chatLog').innerHTML =
+        '<div class="msg joya"><div class="msg-meta">Joya &bull; Ready</div><div class="msg-body">Session cleared. Naya command bhejiye.</div></div>';
+    }
+
+    async function sendChat() {
+      const inp = document.getElementById('chatInput');
+      const text = inp.value.trim();
+      if (!text) return;
+      inp.value = '';
+      const log = document.getElementById('chatLog');
+      log.innerHTML += '<div class="msg user"><div class="msg-meta">Ajay</div><div class="msg-body">' + esc(text) + '</div></div>';
+      chatHistory.push({ role: 'user', content: text });
+      log.scrollTop = log.scrollHeight;
+
+      const btn = document.getElementById('chatBtn');
+      btn.disabled = true;
+      btn.textContent = 'Running...';
+      try {
+        const res = await fetch('/api/chat', {
+          method: 'POST',
+          headers: authHeaders(),
+          body: JSON.stringify({ messages: chatHistory.slice(-10), userName: 'Ajay' })
+        });
+        const d = await res.json();
+        const reply = d.reply || d.error || 'No response';
+        chatHistory.push({ role: 'assistant', content: reply });
+        log.innerHTML += '<div class="msg joya"><div class="msg-meta">Joya &bull; Memories: ' + (d.retrievedMemoriesCount ?? 0) + '</div><div class="msg-body">' + formatChatText(reply) + '</div></div>';
+        log.scrollTop = log.scrollHeight;
+      } catch (e) {
+        log.innerHTML += '<div class="msg joya"><div class="msg-meta">Error</div><div class="msg-body">' + esc(e.message) + '</div></div>';
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'Send';
+      }
+    }
+
+    async function runSandbox() {
+      const language = document.getElementById('sbLang').value;
+      const code = document.getElementById('sbCode').value;
+      const out = document.getElementById('sbOutput');
+      const btn = document.getElementById('sbBtn');
+      btn.disabled = true;
+      btn.textContent = 'Running...';
+      out.textContent = 'Executing in isolated riya_sandbox...';
+      try {
+        const res = await fetch('/api/sandbox/run', {
+          method: 'POST',
+          headers: authHeaders(),
+          body: JSON.stringify({ language, code, timeoutMs: 7000 })
+        });
+        const d = await res.json();
+        out.textContent = JSON.stringify(d, null, 2);
+      } catch (e) {
+        out.textContent = 'Sandbox Error: ' + e.message;
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'Run Code';
+      }
+    }
+
+    // ── VIEW 2: WORLD TELEMETRY (2D MAP + EMBEDDED 3D GLOBE) ──────────────────
     function project(lon, lat, w, h) {
       return [((lon + 180) / 360) * w, ((90 - lat) / 180) * h];
     }
@@ -754,11 +1561,11 @@ Live intelligence feeds verified via Joya Console.
       if (!canvas) return;
       const ctx = canvas.getContext('2d');
       const w = canvas.width, h = canvas.height;
-      ctx.fillStyle = '#02050b';
+      ctx.fillStyle = '#09090b';
       ctx.fillRect(0, 0, w, h);
 
-      // Grid lines
-      ctx.strokeStyle = 'rgba(30, 41, 59, 0.75)';
+      // Subtle coordinate grid
+      ctx.strokeStyle = 'rgba(39, 39, 42, 0.75)';
       ctx.lineWidth = 1;
       for (let lon = -150; lon <= 150; lon += 30) {
         const [x] = project(lon, 0, w, h);
@@ -770,9 +1577,9 @@ Live intelligence feeds verified via Joya Console.
       }
 
       // Continents
-      ctx.fillStyle = 'rgba(15, 23, 42, 0.9)';
-      ctx.strokeStyle = 'rgba(51, 65, 85, 0.9)';
-      ctx.lineWidth = 1.2;
+      ctx.fillStyle = '#18181b';
+      ctx.strokeStyle = '#3f3f46';
+      ctx.lineWidth = 1.1;
       for (const poly of CONTINENTS) {
         ctx.beginPath();
         poly.forEach(([lon, lat], i) => {
@@ -785,98 +1592,235 @@ Live intelligence feeds verified via Joya Console.
       // Flights
       (t.flights?.sample || []).forEach(f => {
         const [x, y] = project(f.lon, f.lat, w, h);
-        ctx.fillStyle = 'rgba(245, 158, 11, 0.85)';
+        ctx.fillStyle = 'rgba(245, 158, 11, 0.88)';
         ctx.fillRect(x - 1.5, y - 1.5, 3, 3);
       });
 
       // Weather Hubs
       (t.weather || []).forEach(hub => {
         const [x, y] = project(hub.lon, hub.lat, w, h);
-        ctx.fillStyle = '#10b981';
+        ctx.fillStyle = '#22c55e';
         ctx.beginPath(); ctx.arc(x, y, 4, 0, Math.PI * 2); ctx.fill();
-        ctx.font = '10px monospace';
-        ctx.fillStyle = '#a7f3d0';
-        ctx.fillText(hub.city + ' ' + (hub.tempC ?? '-') + 'C', x + 7, y + 3);
+        ctx.font = '11px -apple-system, BlinkMacSystemFont, Inter, sans-serif';
+        ctx.fillStyle = '#d4d4d8';
+        ctx.fillText(hub.city + ' ' + (hub.tempC ?? '-') + '°C', x + 7, y + 4);
       });
 
       // Earthquakes
       (t.quakes?.events || []).forEach(q => {
         const [x, y] = project(q.lon, q.lat, w, h);
-        const r = Math.max(4, (q.mag || 3) * 1.8);
-        ctx.strokeStyle = 'rgba(244, 63, 94, 0.85)';
-        ctx.lineWidth = 1.5;
+        const r = Math.max(4, (q.mag || 3) * 1.7);
+        ctx.strokeStyle = 'rgba(239, 68, 68, 0.8)';
+        ctx.lineWidth = 1.4;
         ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.stroke();
-        ctx.fillStyle = '#f43f5e';
+        ctx.fillStyle = '#ef4444';
         ctx.beginPath(); ctx.arc(x, y, 2.2, 0, Math.PI * 2); ctx.fill();
       });
 
       // ISS
       if (t.iss) {
         const [x, y] = project(t.iss.lon, t.iss.lat, w, h);
-        ctx.strokeStyle = 'rgba(34, 211, 238, 0.45)';
+        ctx.strokeStyle = 'rgba(56, 189, 248, 0.45)';
         ctx.lineWidth = 1.5;
-        ctx.beginPath(); ctx.arc(x, y, 16, 0, Math.PI * 2); ctx.stroke();
-        ctx.fillStyle = '#22d3ee';
-        ctx.beginPath(); ctx.arc(x, y, 5, 0, Math.PI * 2); ctx.fill();
-        ctx.font = 'bold 11px monospace';
-        ctx.fillStyle = '#67e8f9';
-        ctx.fillText('ISS (' + t.iss.lat + ', ' + t.iss.lon + ')', x + 10, y - 8);
+        ctx.beginPath(); ctx.arc(x, y, 15, 0, Math.PI * 2); ctx.stroke();
+        ctx.fillStyle = '#38bdf8';
+        ctx.beginPath(); ctx.arc(x, y, 4.5, 0, Math.PI * 2); ctx.fill();
+        ctx.font = '600 11px ui-monospace, monospace';
+        ctx.fillStyle = '#bae6fd';
+        ctx.fillText('ISS (' + t.iss.lat + '°, ' + t.iss.lon + '°)', x + 10, y - 8);
       }
     }
+
+    function setWorldMode(mode) {
+      worldMode = mode;
+      document.getElementById('btnMode2d').classList.toggle('active', mode === '2d');
+      document.getElementById('btnMode3d').classList.toggle('active', mode === '3d');
+      document.getElementById('radarCanvas').style.display = mode === '2d' ? 'block' : 'none';
+      document.getElementById('globeWrap').style.display = mode === '3d' ? 'block' : 'none';
+      if (mode === '2d' && latestTelemetry) {
+        drawRadar(latestTelemetry);
+      } else if (mode === '3d') {
+        initOrUpdateGlobe();
+        resizeGlobe();
+      }
+    }
+
+    function latLonToVec3(lat, lon, r) {
+      const phi = (90 - lat) * (Math.PI / 180);
+      const theta = (lon + 180) * (Math.PI / 180);
+      return new THREE.Vector3(
+        -r * Math.sin(phi) * Math.cos(theta),
+        r * Math.cos(phi),
+        r * Math.sin(phi) * Math.sin(theta)
+      );
+    }
+
+    function initOrUpdateGlobe() {
+      const host = document.getElementById('globeCanvas');
+      const overlay = document.getElementById('globeOverlay');
+      if (!host) return;
+      if (typeof THREE === 'undefined') {
+        overlay.textContent = 'Three.js failed to load from CDN. Use 2D Map or check network.';
+        return;
+      }
+
+      if (!globeState) {
+        const w = host.clientWidth || 720;
+        const h = host.clientHeight || 430;
+        const scene = new THREE.Scene();
+        scene.background = new THREE.Color(0x09090b);
+        const camera = new THREE.PerspectiveCamera(48, w / h, 0.1, 1000);
+        camera.position.set(0, 4.5, 21);
+
+        const renderer = new THREE.WebGLRenderer({ antialias: true });
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+        renderer.setSize(w, h);
+        host.innerHTML = '';
+        host.appendChild(renderer.domElement);
+
+        const controls = typeof THREE.OrbitControls === 'function'
+          ? new THREE.OrbitControls(camera, renderer.domElement)
+          : null;
+        if (controls) {
+          controls.enableDamping = true;
+          controls.dampingFactor = 0.06;
+          controls.minDistance = 12;
+          controls.maxDistance = 36;
+        }
+
+        const EARTH_R = 7.8;
+        const earthGroup = new THREE.Group();
+        const coreSphere = new THREE.Mesh(
+          new THREE.SphereGeometry(EARTH_R - 0.04, 36, 36),
+          new THREE.MeshBasicMaterial({ color: 0x111827 })
+        );
+        const wireSphere = new THREE.Mesh(
+          new THREE.SphereGeometry(EARTH_R, 32, 24),
+          new THREE.MeshBasicMaterial({ color: 0x3b82f6, wireframe: true, transparent: true, opacity: 0.28 })
+        );
+        earthGroup.add(coreSphere);
+        earthGroup.add(wireSphere);
+        scene.add(earthGroup);
+
+        const orbitRing = new THREE.Mesh(
+          new THREE.RingGeometry(9.5, 9.65, 72),
+          new THREE.MeshBasicMaterial({ color: 0x38bdf8, side: THREE.DoubleSide, transparent: true, opacity: 0.25 })
+        );
+        orbitRing.rotation.x = Math.PI / 2.25;
+        scene.add(orbitRing);
+
+        const markersGroup = new THREE.Group();
+        earthGroup.add(markersGroup);
+
+        globeState = { scene, camera, renderer, controls, earthGroup, markersGroup, EARTH_R };
+
+        (function animate() {
+          requestAnimationFrame(animate);
+          if (worldMode === '3d') {
+            earthGroup.rotation.y += 0.0014;
+            if (controls) controls.update();
+            renderer.render(scene, camera);
+          }
+        })();
+      }
+
+      // Sync markers with latestTelemetry
+      if (globeState && latestTelemetry) {
+        const { markersGroup, EARTH_R } = globeState;
+        while (markersGroup.children.length > 0) {
+          markersGroup.remove(markersGroup.children[0]);
+        }
+        const addDot = (lat, lon, r, color, size) => {
+          const m = new THREE.Mesh(
+            new THREE.SphereGeometry(size, 10, 10),
+            new THREE.MeshBasicMaterial({ color })
+          );
+          m.position.copy(latLonToVec3(lat, lon, r));
+          markersGroup.add(m);
+        };
+        if (latestTelemetry.iss) {
+          addDot(latestTelemetry.iss.lat, latestTelemetry.iss.lon, EARTH_R + 0.9, 0x38bdf8, 0.22);
+          overlay.textContent = 'ISS ' + latestTelemetry.iss.lat + '°, ' + latestTelemetry.iss.lon + '° (' + latestTelemetry.iss.altitudeKm + ' km) · Drag to orbit';
+        }
+        (latestTelemetry.flights?.sample || []).forEach(f => addDot(f.lat, f.lon, EARTH_R + 0.14, 0xf59e0b, 0.075));
+        (latestTelemetry.quakes?.events || []).forEach(q => addDot(q.lat, q.lon, EARTH_R + 0.1, 0xef4444, Math.min(0.22, 0.08 + (q.mag || 2) * 0.02)));
+        (latestTelemetry.weather || []).forEach(w => addDot(w.lat, w.lon, EARTH_R + 0.08, 0x22c55e, 0.11));
+      }
+    }
+
+    function resizeGlobe() {
+      if (!globeState) return;
+      const host = document.getElementById('globeCanvas');
+      if (!host) return;
+      const w = host.clientWidth || 720;
+      const h = host.clientHeight || 430;
+      globeState.camera.aspect = w / h;
+      globeState.camera.updateProjectionMatrix();
+      globeState.renderer.setSize(w, h);
+    }
+
+    window.addEventListener('resize', () => {
+      if (worldMode === '3d') resizeGlobe();
+    });
 
     async function refreshWorldTelemetry() {
       try {
         const res = await fetch('/api/world-telemetry');
         const t = await res.json();
         latestTelemetry = t;
-        document.getElementById('telUpdated').textContent = 'UPDATED ' + new Date(t.timestamp).toLocaleTimeString();
+        telemetryLoaded = true;
+        document.getElementById('telUpdated').textContent = 'Updated ' + new Date(t.timestamp).toLocaleTimeString();
 
         if (t.iss) {
           document.getElementById('kpiIssCoords').textContent = t.iss.lat + '°, ' + t.iss.lon + '°';
-          document.getElementById('kpiIssMeta').textContent = 'ALT ' + t.iss.altitudeKm + ' km • VEL ' + t.iss.velocityKmh + ' km/h';
+          document.getElementById('kpiIssMeta').textContent = 'Alt ' + t.iss.altitudeKm + ' km · ' + t.iss.velocityKmh + ' km/h';
         } else {
-          document.getElementById('kpiIssCoords').textContent = 'OFFLINE';
+          document.getElementById('kpiIssCoords').textContent = 'Unavailable';
         }
 
-        document.getElementById('kpiFlights').textContent = t.flights?.totalActive ? t.flights.totalActive.toLocaleString() : 'RATE-LIMITED';
-        document.getElementById('kpiFlightsSub').textContent = (t.flights?.sample?.length || 0) + ' plotted on radar';
+        document.getElementById('kpiFlights').textContent = t.flights?.totalActive ? t.flights.totalActive.toLocaleString() : 'Rate-limited';
+        document.getElementById('kpiFlightsSub').textContent = (t.flights?.sample?.length || 0) + ' plotted · ' + (t.flights?.source || 'ADS-B');
 
         document.getElementById('kpiQuakes').textContent = String(t.quakes?.total24h ?? 0);
         const topQ = t.quakes?.events?.[0];
-        document.getElementById('kpiQuakeTop').textContent = topQ ? ('M' + topQ.mag + ' ' + topQ.place) : 'USGS 24h feed';
+        document.getElementById('kpiQuakeTop').textContent = topQ ? ('M' + topQ.mag + ' · ' + topQ.place) : 'USGS 24h feed';
 
         document.getElementById('kpiMacro').textContent = t.macro ? (t.macro.value + (t.macro.unit ? ' ' + t.macro.unit : '%') + ' (' + t.macro.year + ')') : 'N/A';
-        document.getElementById('kpiOntology').textContent = 'Ontology: ' + (t.ontology?.nodes || 0) + ' nodes / ' + (t.ontology?.edges || 0) + ' edges';
+        document.getElementById('kpiOntology').textContent = 'Graph: ' + (t.ontology?.nodes || 0) + ' nodes / ' + (t.ontology?.edges || 0) + ' edges';
 
         const lBadge = document.getElementById('local3dBadge');
         if (t.local3dViewer?.reachable) {
-          lBadge.textContent = 'LOCAL 3D GLOBE (4173): ONLINE';
-          lBadge.className = 'chip ok';
+          lBadge.textContent = 'Local 4173: Online';
+          lBadge.className = 'pill green';
         } else {
-          lBadge.textContent = '3D WEBGL HUD: /spatial';
+          lBadge.textContent = 'Embedded WebGL Ready';
+          lBadge.className = 'pill';
         }
 
         const feedEl = document.getElementById('telemetryFeed');
         const items = [];
         if (t.iss) {
-          items.push('<div class="feed-item"><strong>[ORBIT] ISS Telemetry</strong><div class="feed-meta">Lat ' + t.iss.lat + ' / Lon ' + t.iss.lon + ' • ' + t.iss.altitudeKm + ' km • ' + esc(t.iss.visibility) + '</div></div>');
+          items.push('<div class="feed-item"><div class="feed-title">ISS Orbital Telemetry</div><div class="feed-sub">Lat ' + t.iss.lat + ' / Lon ' + t.iss.lon + ' · ' + t.iss.altitudeKm + ' km · ' + esc(t.iss.visibility) + '</div></div>');
         }
         (t.quakes?.events || []).slice(0, 6).forEach(q => {
-          items.push('<div class="feed-item"><strong>[SEISMIC M' + esc(q.mag) + '] ' + esc(q.place) + '</strong><div class="feed-meta">Depth ' + esc(q.depthKm) + ' km • ' + esc(q.time) + '</div></div>');
+          items.push('<div class="feed-item"><div class="feed-title">Seismic M' + esc(q.mag) + ' — ' + esc(q.place) + '</div><div class="feed-sub">Depth ' + esc(q.depthKm) + ' km · ' + esc(q.time) + '</div></div>');
         });
         (t.flights?.sample || []).slice(0, 6).forEach(f => {
-          items.push('<div class="feed-item"><strong>[ADS-B] ' + esc(f.callsign) + ' (' + esc(f.country) + ')</strong><div class="feed-meta">' + f.lat + ', ' + f.lon + ' • Alt ' + (f.altitudeM ?? '?') + 'm • Vel ' + (f.velocityMs ?? '?') + 'm/s</div></div>');
+          items.push('<div class="feed-item"><div class="feed-title">Flight ' + esc(f.callsign) + ' (' + esc(f.country) + ')</div><div class="feed-sub">' + f.lat + ', ' + f.lon + ' · Alt ' + (f.altitudeM ?? '?') + 'm · Vel ' + (f.velocityMs ?? '?') + 'm/s</div></div>');
         });
         (t.weather || []).forEach(w => {
-          items.push('<div class="feed-item"><strong>[WEATHER] ' + esc(w.city) + '</strong><div class="feed-meta">Temp ' + esc(w.tempC) + '°C • Wind ' + esc(w.windKmh) + ' km/h</div></div>');
+          items.push('<div class="feed-item"><div class="feed-title">Weather — ' + esc(w.city) + '</div><div class="feed-sub">Temp ' + esc(w.tempC) + '°C · Wind ' + esc(w.windKmh) + ' km/h</div></div>');
         });
         feedEl.innerHTML = items.join('');
+
         drawRadar(t);
+        if (worldMode === '3d') initOrUpdateGlobe();
       } catch (e) {
         document.getElementById('telemetryFeed').textContent = 'Telemetry fetch failed: ' + e.message;
       }
     }
 
+    // ── VIEW 3: OSINT & ENTITY GRAPH ──────────────────────────────────────────
     function runOsintPreset(target, type) {
       document.getElementById('osintTarget').value = target;
       document.getElementById('osintType').value = type;
@@ -891,7 +1835,8 @@ Live intelligence feeds verified via Joya Console.
       const out = document.getElementById('osintOutput');
       const cards = document.getElementById('osintCards');
       btn.disabled = true;
-      out.textContent = 'Running public OSINT probe against "' + target + '"...';
+      btn.textContent = 'Scanning...';
+      out.textContent = 'Running public OSINT verification against "' + target + '"...';
       cards.innerHTML = '';
       try {
         const res = await fetch('/api/osint', {
@@ -905,85 +1850,124 @@ Live intelligence feeds verified via Joya Console.
         const cardHtml = [];
         if (intel.type) {
           const subject = intel.domain || intel.username || intel.entity || intel.email || target;
-          cardHtml.push('<div class="card"><div class="card-label">CLASSIFICATION</div><div class="card-val">' + esc(intel.type.toUpperCase()) + '</div><div class="card-sub">' + esc(subject) + '</div></div>');
+          cardHtml.push('<div class="mini-card"><div class="mini-k">Classification</div><div class="mini-v">' + esc(intel.type.toUpperCase()) + '</div><div class="mini-s">' + esc(subject) + '</div></div>');
         }
         if (intel.type === 'company') {
-          cardHtml.push('<div class="card"><div class="card-label">TLS / RDAP STATUS</div><div class="card-val">' + esc(intel.tlsCert?.issuer || 'Verified HTTPS') + '</div><div class="card-sub">Registered: ' + esc(intel.rdapInfo?.registered || 'N/A') + ' • Exp: ' + esc(intel.tlsCert?.validTo || 'N/A') + '</div></div>');
-          cardHtml.push('<div class="card"><div class="card-label">DNS / INFRASTRUCTURE</div><div class="card-val">' + esc((intel.aRecords || [])[0] || intel.cdn || 'DNS Active') + '</div><div class="card-sub">CDN: ' + esc(intel.cdn) + ' • Mail: ' + esc(intel.mailProvider) + '</div></div>');
-          cardHtml.push('<div class="card"><div class="card-label">MAIL SECURITY</div><div class="card-val">' + esc(intel.securityHeadersScore || 'N/A') + '</div><div class="card-sub">SPF: ' + (intel.spfRecord ? 'YES' : 'NO') + ' • DMARC: ' + (intel.dmarcRecord ? 'YES' : 'NO') + '</div></div>');
+          cardHtml.push('<div class="mini-card"><div class="mini-k">TLS / RDAP</div><div class="mini-v">' + esc(intel.tlsCert?.issuer || 'Verified HTTPS') + '</div><div class="mini-s">Reg: ' + esc(intel.rdapInfo?.registered || 'N/A') + '</div></div>');
+          cardHtml.push('<div class="mini-card"><div class="mini-k">DNS / CDN</div><div class="mini-v">' + esc((intel.aRecords || [])[0] || intel.cdn || 'DNS Active') + '</div><div class="mini-s">CDN: ' + esc(intel.cdn) + ' · Mail: ' + esc(intel.mailProvider) + '</div></div>');
+          cardHtml.push('<div class="mini-card"><div class="mini-k">Mail Security</div><div class="mini-v">' + esc(intel.securityHeadersScore || 'Checked') + '</div><div class="mini-s">SPF: ' + (intel.spfRecord ? 'Yes' : 'No') + ' · DMARC: ' + (intel.dmarcRecord ? 'Yes' : 'No') + '</div></div>');
         }
         if (intel.type === 'developer') {
-          cardHtml.push('<div class="card"><div class="card-label">GITHUB IDENTITY</div><div class="card-val">' + esc(intel.name || intel.username) + '</div><div class="card-sub">' + esc(intel.location) + ' • ' + esc(intel.accountAgeYears) + '</div></div>');
-          cardHtml.push('<div class="card"><div class="card-label">REPOSITORY METRICS</div><div class="card-val">' + esc(intel.publicRepos) + ' Repos</div><div class="card-sub">Followers: ' + esc(intel.followers) + ' • Stars: ' + esc(intel.totalStarsOnRecent) + '</div></div>');
-          cardHtml.push('<div class="card"><div class="card-label">PRIMARY STACK</div><div class="card-val">' + esc((intel.primaryLanguages || [])[0] || 'Multi-Lang') + '</div><div class="card-sub">' + esc((intel.primaryLanguages || []).join(', ')) + '</div></div>');
+          cardHtml.push('<div class="mini-card"><div class="mini-k">GitHub Identity</div><div class="mini-v">' + esc(intel.name || intel.username) + '</div><div class="mini-s">' + esc(intel.location || 'Public') + ' · ' + esc(intel.accountAgeYears || '') + '</div></div>');
+          cardHtml.push('<div class="mini-card"><div class="mini-k">Repositories</div><div class="mini-v">' + esc(intel.publicRepos) + ' Public</div><div class="mini-s">Followers: ' + esc(intel.followers) + ' · Stars: ' + esc(intel.totalStarsOnRecent) + '</div></div>');
+          cardHtml.push('<div class="mini-card"><div class="mini-k">Primary Stack</div><div class="mini-v">' + esc((intel.primaryLanguages || [])[0] || 'Multi-Lang') + '</div><div class="mini-s">' + esc((intel.primaryLanguages || []).join(', ')) + '</div></div>');
         }
         if (intel.type === 'email') {
-          cardHtml.push('<div class="card"><div class="card-label">MAIL INFRASTRUCTURE</div><div class="card-val">' + esc(intel.mailProvider || 'Custom') + '</div><div class="card-sub">SPF: ' + (intel.spfRecord ? 'YES' : 'NO') + ' • DMARC: ' + (intel.dmarcRecord ? 'YES' : 'NO') + '</div></div>');
-          cardHtml.push('<div class="card"><div class="card-label">PUBLIC FOOTPRINT</div><div class="card-val">' + esc(intel.githubUser?.login || intel.gravatarProfile?.displayName || 'MX Only') + '</div><div class="card-sub">GitHub: ' + (intel.githubUser ? 'Matched' : 'None') + ' • Gravatar: ' + (intel.gravatarProfile ? 'Found' : 'None') + '</div></div>');
+          cardHtml.push('<div class="mini-card"><div class="mini-k">Mail Provider</div><div class="mini-v">' + esc(intel.mailProvider || 'Custom') + '</div><div class="mini-s">SPF: ' + (intel.spfRecord ? 'Yes' : 'No') + ' · DMARC: ' + (intel.dmarcRecord ? 'Yes' : 'No') + '</div></div>');
+          cardHtml.push('<div class="mini-card"><div class="mini-k">Public Footprint</div><div class="mini-v">' + esc(intel.githubUser?.login || intel.gravatarProfile?.displayName || 'MX Only') + '</div><div class="mini-s">GitHub: ' + (intel.githubUser ? 'Matched' : 'None') + ' · Gravatar: ' + (intel.gravatarProfile ? 'Found' : 'None') + '</div></div>');
         }
         if (intel.type === 'entity') {
-          cardHtml.push('<div class="card"><div class="card-label">WIKIDATA / WIKIPEDIA</div><div class="card-val">' + esc(intel.entity) + '</div><div class="card-sub">' + esc(intel.description) + '</div></div>');
-          cardHtml.push('<div class="card"><div class="card-label">NEWS &amp; SOURCES</div><div class="card-val">' + esc((intel.recentHeadlines || []).length) + ' Headlines</div><div class="card-sub">' + esc((intel.recentHeadlines?.[0]?.title || '').slice(0, 90)) + '</div></div>');
+          cardHtml.push('<div class="mini-card"><div class="mini-k">Wikipedia / Wikidata</div><div class="mini-v">' + esc(intel.entity) + '</div><div class="mini-s">' + esc(intel.description || '') + '</div></div>');
+          cardHtml.push('<div class="mini-card"><div class="mini-k">News Headlines</div><div class="mini-v">' + esc((intel.recentHeadlines || []).length) + ' Found</div><div class="mini-s">' + esc((intel.recentHeadlines?.[0]?.title || '').slice(0, 75)) + '</div></div>');
         }
         cards.innerHTML = cardHtml.join('');
-        out.textContent = (data.summaryText ? data.summaryText + '\\n\\n' : '') + JSON.stringify(intel, null, 2);
+        out.textContent = JSON.stringify(intel, null, 2);
+        loadOntologyGraph(false);
       } catch (e) {
         out.textContent = 'OSINT Error: ' + e.message;
       } finally {
         btn.disabled = false;
+        btn.textContent = 'Run Recon';
       }
     }
 
-    async function sendChat() {
-      const inp = document.getElementById('chatInput');
-      const text = inp.value.trim();
-      if (!text) return;
-      inp.value = '';
-      const log = document.getElementById('chatLog');
-      log.innerHTML += '<div class="msg user"><div class="msg-meta">AJAY</div>' + esc(text) + '</div>';
-      chatHistory.push({ role: 'user', content: text });
-      const btn = document.getElementById('chatBtn');
-      btn.disabled = true;
+    async function loadOntologyGraph(useQuery = false) {
+      const container = document.getElementById('ontologyNetwork');
+      const badge = document.getElementById('graphStatsBadge');
+      const q = useQuery ? document.getElementById('graphQueryInput').value.trim() : '';
       try {
-        const res = await fetch('/api/chat', {
-          method: 'POST',
-          headers: authHeaders(),
-          body: JSON.stringify({ messages: chatHistory.slice(-10), userName: 'Ajay' })
+        const url = q ? ('/api/ontology?q=' + encodeURIComponent(q)) : '/api/ontology';
+        const res = await fetch(url);
+        const raw = await res.json();
+        graphLoaded = true;
+
+        const rawNodes = raw.nodes || (raw.entities || []).map(e => ({ id: e.name, label: e.name, group: e.type, properties: e.properties }));
+        const rawEdges = raw.edges || (raw.links || []).map(l => ({ from: l.source, to: l.target, label: l.relation }));
+
+        badge.textContent = rawNodes.length + ' nodes · ' + rawEdges.length + ' edges';
+
+        if (typeof vis === 'undefined') {
+          container.innerHTML = '<div style="padding:20px;color:var(--text-muted);font-size:12.5px;">Vis-Network library unavailable offline. Nodes loaded: ' + rawNodes.length + '</div>';
+          return;
+        }
+
+        const groupColors = {
+          AI_AGENT: { background: '#1e3a8a', border: '#3b82f6' },
+          ARCHITECT: { background: '#1e293b', border: '#38bdf8' },
+          DATABASE: { background: '#14532d', border: '#22c55e' },
+          INFRASTRUCTURE: { background: '#27272a', border: '#71717a' },
+          SURVEILLANCE: { background: '#312e81', border: '#6366f1' },
+          COMPANY: { background: '#3b0764', border: '#a855f7' },
+          DEVELOPER: { background: '#0c4a6e', border: '#0ea5e9' }
+        };
+
+        const nodes = new vis.DataSet(rawNodes.map(n => {
+          const c = groupColors[n.group] || { background: '#18181b', border: '#3f3f46' };
+          return {
+            id: n.id,
+            label: n.label,
+            group: n.group,
+            properties: n.properties || {},
+            shape: 'box',
+            color: {
+              background: c.background,
+              border: c.border,
+              highlight: { background: '#1d4ed8', border: '#93c5fd' }
+            },
+            font: { color: '#fafafa', face: 'Inter, system-ui, sans-serif', size: 12 },
+            margin: 9
+          };
+        }));
+
+        const edges = new vis.DataSet(rawEdges.map(e => ({
+          from: e.from,
+          to: e.to,
+          label: e.label,
+          arrows: 'to',
+          color: { color: '#3f3f46', highlight: '#3b82f6' },
+          font: { color: '#71717a', size: 10, align: 'top', strokeWidth: 0 }
+        })));
+
+        const options = {
+          interaction: { hover: true, navigationButtons: false },
+          physics: { barnesHut: { gravitationalConstant: -2800, centralGravity: 0.3, springLength: 165 } }
+        };
+
+        ontologyNetwork = new vis.Network(container, { nodes, edges }, options);
+        ontologyNetwork.on('click', params => {
+          const infoEl = document.getElementById('graphSelectedNode');
+          if (params.nodes && params.nodes.length) {
+            const node = nodes.get(params.nodes[0]);
+            const props = Object.entries(node.properties || {}).map(([k, v]) => k + ': ' + v).join(' · ');
+            infoEl.innerHTML = '<strong>' + esc(node.label) + '</strong> (' + esc(node.group || 'ENTITY') + ')' + (props ? ' — ' + esc(props) : '');
+          }
         });
-        const d = await res.json();
-        const reply = d.reply || d.error || 'No response';
-        chatHistory.push({ role: 'assistant', content: reply });
-        log.innerHTML += '<div class="msg joya"><div class="msg-meta">JOYA • MEMORIES: ' + (d.retrievedMemoriesCount ?? 0) + '</div>' + esc(reply) + '</div>';
-        log.scrollTop = log.scrollHeight;
       } catch (e) {
-        log.innerHTML += '<div class="msg joya"><div class="msg-meta">ERROR</div>' + esc(e.message) + '</div>';
-      } finally {
-        btn.disabled = false;
+        badge.textContent = 'Graph error';
+        document.getElementById('graphSelectedNode').textContent = 'Failed to load graph: ' + e.message;
       }
     }
 
-    async function runSandbox() {
-      const language = document.getElementById('sbLang').value;
-      const code = document.getElementById('sbCode').value;
-      const out = document.getElementById('sbOutput');
-      const btn = document.getElementById('sbBtn');
-      btn.disabled = true;
-      out.textContent = 'Executing in isolated sandbox...';
-      try {
-        const res = await fetch('/api/sandbox/run', {
-          method: 'POST',
-          headers: authHeaders(),
-          body: JSON.stringify({ language, code, timeoutMs: 7000 })
-        });
-        const d = await res.json();
-        out.textContent = JSON.stringify(d, null, 2);
-      } catch (e) {
-        out.textContent = 'Sandbox Error: ' + e.message;
-      } finally {
-        btn.disabled = false;
-      }
+    function resetOntologyGraph() {
+      document.getElementById('graphQueryInput').value = '';
+      loadOntologyGraph(false);
     }
 
+    function fitOntologyGraph() {
+      if (ontologyNetwork) ontologyNetwork.fit({ animation: true });
+    }
+
+    // ── VIEW 4: DOCS / SHEETS / PDF + /api/proof-pdf ──────────────────────────
     function toggleDocFields() {
       const fmt = document.getElementById('docFormat').value;
       document.getElementById('docStyle').style.display = fmt === 'pdf' ? 'inline-block' : 'none';
@@ -997,6 +1981,7 @@ Live intelligence feeds verified via Joya Console.
       const status = document.getElementById('docStatus');
       const btn = document.getElementById('docBtn');
       btn.disabled = true;
+      btn.textContent = 'Compiling...';
       status.textContent = 'Compiling ' + format.toUpperCase() + '...';
       try {
         const res = await fetch('/api/doc-compile', {
@@ -1017,27 +2002,84 @@ Live intelligence feeds verified via Joya Console.
         a.click();
         a.remove();
         URL.revokeObjectURL(url);
-        status.textContent = 'SUCCESS: Compiled & downloaded ' + format.toUpperCase() + ' (' + blob.size + ' bytes).';
+        status.textContent = 'Compiled & downloaded ' + format.toUpperCase() + ' (' + blob.size.toLocaleString() + ' bytes).';
       } catch (e) {
         status.textContent = 'Compile Error: ' + e.message;
       } finally {
         btn.disabled = false;
+        btn.textContent = 'Compile & Download';
       }
     }
 
+    function updateProofPdfBadge(ready) {
+      const el = document.getElementById('proofPdfStatus');
+      if (!el) return;
+      if (ready) {
+        el.textContent = 'Ready';
+        el.className = 'pill green';
+      } else {
+        el.textContent = 'Compiling';
+        el.className = 'pill amber';
+      }
+    }
+
+    async function checkProofPdfStatus() {
+      try {
+        const res = await fetch('/api/console/status');
+        const d = await res.json();
+        updateProofPdfBadge(Boolean(d.proofPdfReady));
+      } catch (_) {}
+    }
+
+    async function downloadProofPdf() {
+      const btn = document.getElementById('proofPdfBtn');
+      const msg = document.getElementById('proofPdfMsg');
+      btn.disabled = true;
+      btn.textContent = 'Fetching PDF...';
+      msg.textContent = '';
+      try {
+        const res = await fetch('/api/proof-pdf');
+        if (!res.ok) {
+          const err = await res.json().catch(() => ({}));
+          throw new Error(err.error || ('HTTP ' + res.status));
+        }
+        const blob = await res.blob();
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = 'joya_verified_capabilities.pdf';
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        URL.revokeObjectURL(url);
+        updateProofPdfBadge(true);
+        msg.style.color = '#86efac';
+        msg.textContent = 'Downloaded joya_verified_capabilities.pdf (' + blob.size.toLocaleString() + ' bytes).';
+      } catch (e) {
+        msg.style.color = '#fde047';
+        msg.textContent = e.message;
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'Download Verified Capabilities PDF';
+      }
+    }
+
+    // ── VIEW 5: RULES, PROVIDERS & 11 GOD'S EYE KEYS ──────────────────────────
     async function loadRules() {
       const box = document.getElementById('rulesList');
       try {
         const res = await fetch('/api/rules');
         const d = await res.json();
         if (!d.rules || !d.rules.length) {
-          box.innerHTML = '<div class="feed-item">No custom rules set yet.</div>';
+          box.innerHTML = '<div class="feed-item">No custom rules configured yet.</div>';
           return;
         }
         box.innerHTML = d.rules.map((r, i) =>
           '<div class="feed-item" style="display:flex;justify-content:space-between;align-items:center;gap:10px;">' +
-          '<div><strong>RULE #' + (i + 1) + '</strong><div class="feed-meta" style="color:#e2e8f0;">' + esc(r.content || r.rule) + '</div></div>' +
-          (r.removable !== false ? '<button class="btn danger" onclick="deleteRule(\\'' + esc(r.id) + '\\')">DEL</button>' : '<span class="chip">CORE</span>') +
+          '<div><div class="feed-title">Rule #' + (i + 1) + '</div><div style="font-size:12.5px;color:var(--text-secondary);margin-top:2px;">' + esc(r.content || r.rule) + '</div></div>' +
+          (r.removable !== false
+            ? '<button class="btn danger" onclick="deleteRule(\\'' + esc(r.id) + '\\')">Delete</button>'
+            : '<span class="pill">Core</span>') +
           '</div>'
         ).join('');
       } catch (e) {
@@ -1058,7 +2100,8 @@ Live intelligence feeds verified via Joya Console.
         inp.value = '';
         loadRules();
       } else {
-        alert('Failed to add rule (check operator API key).');
+        const d = await res.json().catch(() => ({}));
+        alert(d.message || 'Failed to add rule (verify RIYA_API_KEY).');
       }
     }
 
@@ -1074,15 +2117,59 @@ Live intelligence feeds verified via Joya Console.
       try {
         const res = await fetch('/api/memories');
         const d = await res.json();
+        if (d.notice && (!d.memories || !d.memories.length)) {
+          document.getElementById('memBox').textContent = d.notice;
+          return;
+        }
         document.getElementById('memBox').textContent = JSON.stringify((d.memories || []).slice(0, 8), null, 2);
       } catch (e) {
         document.getElementById('memBox').textContent = 'Memories unavailable: ' + e.message;
       }
     }
 
+    async function loadProviderStatus() {
+      const listEl = document.getElementById('serverProvidersList');
+      try {
+        const [mRes, sRes] = await Promise.all([fetch('/api/models'), fetch('/api/console/status')]);
+        const m = await mRes.json();
+        const s = await sRes.json();
+        const rows = [
+          ['Google Gemini (GEMINI_API_KEY)', m.providers?.gemini?.configured ? 'Configured (' + m.providers.gemini.primaryModel + ')' : 'Not Set', m.providers?.gemini?.configured],
+          ['Groq Cloud (GROQ_API_KEY)', m.providers?.groq?.configured ? 'Configured' : 'Standby', m.providers?.groq?.configured],
+          ['OpenRouter (OPENROUTER_API_KEY)', m.providers?.openrouter?.configured ? 'Configured' : 'Standby', m.providers?.openrouter?.configured],
+          ['Local LLM (LOCAL_LLM_URL)', m.providers?.localLlm?.configured ? 'Configured' : 'Standby', m.providers?.localLlm?.configured],
+          ['Vector Memory (DATABASE_URL)', s.dbConfigured ? 'Connected (Neon pgvector)' : 'Not Configured', s.dbConfigured],
+          ['Telegram Bot (TELEGRAM_BOT_TOKEN)', s.telegramConfigured ? 'Active' : 'Disabled', s.telegramConfigured]
+        ];
+        listEl.innerHTML = rows.map(([label, val, ok]) =>
+          '<div class="kv-row"><span class="kv-key">' + esc(label) + '</span><span class="kv-val" style="color:' + (ok ? '#86efac' : 'var(--text-muted)') + ';">' + esc(val) + '</span></div>'
+        ).join('');
+      } catch (e) {
+        listEl.innerHTML = '<div class="kv-row"><span class="kv-key">Failed to load providers: ' + esc(e.message) + '</span></div>';
+      }
+    }
+
+    function renderGodsEyeKeysTable() {
+      const tbody = document.getElementById('godsEyeKeysBody');
+      if (!tbody) return;
+      tbody.innerHTML = GODS_EYE_KEYS.map((k, idx) =>
+        '<tr>' +
+          '<td>' + (idx + 1) + '</td>' +
+          '<td style="color:var(--text);font-weight:500;">' + esc(k.name) + '</td>' +
+          '<td><code>' + esc(k.envVar) + '</code></td>' +
+          '<td><span class="pill ' + esc(k.tierTone) + '" style="padding:2px 8px;font-size:11px;">' + esc(k.tier) + '</span></td>' +
+          '<td>' + esc(k.purpose) + '</td>' +
+          '<td><a href="' + esc(k.url) + '" target="_blank" rel="noopener noreferrer">Get Key &nearr;</a></td>' +
+        '</tr>'
+      ).join('');
+    }
+
     (async () => {
+      renderGodsEyeKeysTable();
       const ok = await checkAuthStatus();
-      if (ok) refreshWorldTelemetry();
+      if (ok) {
+        checkProofPdfStatus();
+      }
     })();
   </script>
 </body>
@@ -1091,5 +2178,6 @@ Live intelligence feeds verified via Joya Console.
 
 module.exports = {
   fetchWorldTelemetry,
-  renderConsoleHtml
+  renderConsoleHtml,
+  GODS_EYE_API_KEYS
 };

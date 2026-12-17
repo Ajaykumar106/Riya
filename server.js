@@ -288,9 +288,21 @@ app.get('/api/models', (req, res) => {
   });
 });
 
+function isProofPdfReady() {
+  const proofModulePath = path.join(__dirname, 'proof_pdf.js');
+  const localPdfPath = path.join(__dirname, 'joya_verified_capabilities.pdf');
+  const brainPdfPath = path.join('C:\\Users\\ajayk\\.gemini\\antigravity\\brain\\2625b1e4-cf0d-4eb6-9ccc-dbcba83c5783', 'joya_verified_capabilities.pdf');
+  return fs.existsSync(proofModulePath) || fs.existsSync(localPdfPath) || fs.existsSync(brainPdfPath);
+}
+
 app.get(['/', '/console'], (req, res) => {
   res.setHeader('Content-Type', 'text/html; charset=utf-8');
-  res.send(renderConsoleHtml({ selfUrl: SELF_URL, toolsCount: FUNCTION_DECLARATIONS.length }));
+  res.send(renderConsoleHtml({
+    selfUrl: SELF_URL,
+    toolsCount: FUNCTION_DECLARATIONS.length,
+    model: GEMINI_MODEL,
+    activeProvider: lastUsedProvider
+  }));
 });
 
 app.get('/api/console/status', (req, res) => {
@@ -300,6 +312,10 @@ app.get('/api/console/status', (req, res) => {
     authRequired: Boolean(RIYA_API_KEY),
     toolsCount: FUNCTION_DECLARATIONS.length,
     activeProvider: lastUsedProvider,
+    model: GEMINI_MODEL,
+    dbConfigured: Boolean(DATABASE_URL),
+    telegramConfigured: Boolean(TELEGRAM_KEY),
+    proofPdfReady: isProofPdfReady(),
     spatialUrl: '/spatial',
     ontologyUrl: '/ontology'
   });
@@ -370,22 +386,58 @@ app.post('/api/doc-compile', rateLimiter(20), requireAdminAuth, async (req, res)
   }
 });
 
+app.get('/api/proof-pdf', async (req, res) => {
+  try {
+    const proofModulePath = path.join(__dirname, 'proof_pdf.js');
+    const localPdfPath = path.join(__dirname, 'joya_verified_capabilities.pdf');
+    const brainPdfPath = path.join('C:\\Users\\ajayk\\.gemini\\antigravity\\brain\\2625b1e4-cf0d-4eb6-9ccc-dbcba83c5783', 'joya_verified_capabilities.pdf');
+
+    let pdfBuffer = null;
+    if (fs.existsSync(proofModulePath)) {
+      delete require.cache[require.resolve('./proof_pdf')];
+      const proofMod = require('./proof_pdf');
+      if (typeof proofMod.generateVerifiedCapabilitiesPdfBuffer === 'function') {
+        pdfBuffer = await proofMod.generateVerifiedCapabilitiesPdfBuffer();
+      }
+    }
+    if (!pdfBuffer && fs.existsSync(brainPdfPath)) {
+      pdfBuffer = fs.readFileSync(brainPdfPath);
+    }
+    if (!pdfBuffer && fs.existsSync(localPdfPath)) {
+      pdfBuffer = fs.readFileSync(localPdfPath);
+    }
+    if (!pdfBuffer) {
+      return res.status(404).json({
+        ready: false,
+        error: 'Verified capabilities PDF is not generated yet. Check back once build completes.'
+      });
+    }
+
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', 'attachment; filename="joya_verified_capabilities.pdf"');
+    return res.send(pdfBuffer);
+  } catch (err) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
 app.get('/spatial', (req, res) => {
   res.setHeader('Content-Type', 'text/html; charset=utf-8');
   res.send(`<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Joya — 3D Live World Telemetry HUD</title>
+  <title>Joya — 3D World Telemetry</title>
   <style>
     * { margin:0; padding:0; box-sizing:border-box; }
-    body { background:#030712; color:#22d3ee; font-family:ui-monospace,SFMono-Regular,Menlo,monospace; overflow:hidden; }
-    #hud { position:absolute; top:20px; left:20px; z-index:10; background:rgba(10,16,29,0.84); padding:16px; border:1px solid rgba(34,211,238,0.4); border-radius:10px; backdrop-filter:blur(8px); max-width:340px; }
-    .title { font-size:14px; font-weight:700; letter-spacing:1.4px; color:#f8fafc; }
-    .sub { font-size:11px; color:#94a3b8; margin-top:4px; }
-    .stats { margin-top:10px; font-size:11px; line-height:1.7; color:#22d3ee; }
-    .nav { margin-top:12px; display:flex; gap:8px; }
-    .nav a { color:#03111c; background:#22d3ee; text-decoration:none; padding:5px 9px; border-radius:5px; font-size:11px; font-weight:700; }
+    body { background:#09090b; color:#fafafa; font-family:-apple-system,BlinkMacSystemFont,"Inter","Segoe UI",Roboto,sans-serif; overflow:hidden; }
+    #hud { position:absolute; top:20px; left:20px; z-index:10; background:rgba(17,17,21,0.9); padding:16px; border:1px solid #27272a; border-radius:10px; backdrop-filter:blur(10px); max-width:340px; }
+    .title { font-size:14px; font-weight:600; color:#fafafa; }
+    .sub { font-size:12px; color:#a1a1aa; margin-top:3px; }
+    .stats { margin-top:12px; font-size:12px; line-height:1.7; color:#d4d4d8; font-family:ui-monospace,SFMono-Regular,Menlo,monospace; }
+    .nav { margin-top:14px; display:flex; gap:8px; }
+    .nav a { color:#fafafa; background:#18181b; border:1px solid #3f3f46; text-decoration:none; padding:6px 10px; border-radius:6px; font-size:12px; font-weight:500; }
+    .nav a:hover { border-color:#3b82f6; }
     #canvas { width:100vw; height:100vh; }
   </style>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
@@ -393,10 +445,10 @@ app.get('/spatial', (req, res) => {
 </head>
 <body>
   <div id="hud">
-    <div class="title">JOYA // 3D LIVE WORLD TELEMETRY</div>
-    <div class="sub">REAL-TIME ISS + OPENSKY ADS-B + USGS SEISMIC</div>
-    <div class="stats" id="stats">• Initializing live orbital &amp; world telemetry...</div>
-    <div class="nav"><a href="/console">COMMAND CONSOLE</a><a href="/ontology">ENTITY GRAPH</a></div>
+    <div class="title">Joya — 3D World Telemetry</div>
+    <div class="sub">ISS Orbit · OpenSky ADS-B · USGS Seismic</div>
+    <div class="stats" id="stats">Loading orbital &amp; world telemetry...</div>
+    <div class="nav"><a href="/">&larr; Back to Workspace</a></div>
   </div>
   <div id="canvas"></div>
   <script>
@@ -470,23 +522,29 @@ app.get('/ontology', (req, res) => {
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <title>Joya Strategic Ontology Visualizer</title>
+  <title>Joya — Entity Relationship Graph</title>
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <script src="https://unpkg.com/vis-network/standalone/umd/vis-network.min.js"></script>
   <style>
-    body { margin: 0; background: #050811; color: #00ffcc; font-family: monospace; overflow: hidden; }
-    #header { position: absolute; top: 15px; left: 20px; z-index: 10; pointer-events: none; }
-    h1 { margin: 0; font-size: 1.1rem; letter-spacing: 2px; text-transform: uppercase; text-shadow: 0 0 10px rgba(0,255,204,0.5); }
-    p { margin: 4px 0 0; font-size: 0.8rem; color: #8899aa; }
+    body { margin: 0; background: #09090b; color: #fafafa; font-family: -apple-system,BlinkMacSystemFont,"Inter","Segoe UI",Roboto,sans-serif; overflow: hidden; }
+    #header { position: absolute; top: 18px; left: 20px; z-index: 10; background: rgba(17,17,21,0.9); border: 1px solid #27272a; border-radius: 10px; padding: 14px 16px; backdrop-filter: blur(10px); }
+    h1 { margin: 0; font-size: 14px; font-weight: 600; color: #fafafa; }
+    p { margin: 4px 0 0; font-size: 12px; color: #a1a1aa; }
     #network { width: 100vw; height: 100vh; }
-    .hud-badge { background: rgba(0,255,204,0.1); border: 1px solid #00ffcc; padding: 4px 8px; border-radius: 4px; display: inline-block; margin-top: 5px; }
+    .meta-row { display:flex; align-items:center; gap:8px; margin-top:10px; }
+    .badge { background: #18181b; border: 1px solid #3f3f46; padding: 4px 8px; border-radius: 6px; font-size: 11px; color: #d4d4d8; }
+    .back { color: #fafafa; text-decoration: none; background: #18181b; border: 1px solid #3f3f46; padding: 4px 10px; border-radius: 6px; font-size: 11px; font-weight: 500; }
+    .back:hover { border-color: #3b82f6; }
   </style>
 </head>
 <body>
   <div id="header">
-    <h1>🛡️ PALANTIR ONTOLOGY & THREAT GRAPH</h1>
-    <p>Target Graph: Real-time Relational Architecture Matrix</p>
-    <div class="hud-badge">Nodes: ${graph.nodes.length} | Edges: ${graph.edges.length} | Live Defense Posture</div>
+    <h1>Entity Relationship Graph</h1>
+    <p>Infrastructure, models, and profiled OSINT entities</p>
+    <div class="meta-row">
+      <span class="badge">${graph.nodes.length} nodes &middot; ${graph.edges.length} edges</span>
+      <a class="back" href="/">&larr; Back to Workspace</a>
+    </div>
   </div>
   <div id="network"></div>
   <script>
@@ -497,11 +555,11 @@ app.get('/ontology', (req, res) => {
       label: n.label,
       shape: 'box',
       color: {
-        background: '#0d1527',
-        border: '#00ffcc',
-        highlight: { background: '#003344', border: '#33ffdd' }
+        background: '#18181b',
+        border: '#3f3f46',
+        highlight: { background: '#1e293b', border: '#3b82f6' }
       },
-      font: { color: '#ffffff', face: 'monospace' },
+      font: { color: '#fafafa', face: 'Inter, system-ui, sans-serif', size: 12 },
       margin: 10
     })));
     const edges = new vis.DataSet(data.edges.map(e => ({
@@ -509,12 +567,12 @@ app.get('/ontology', (req, res) => {
       to: e.to,
       label: e.label,
       arrows: 'to',
-      color: { color: '#0088aa', highlight: '#00ffcc' },
-      font: { color: '#88aacc', size: 10, align: 'top', strokeWidth: 0 }
+      color: { color: '#3f3f46', highlight: '#3b82f6' },
+      font: { color: '#a1a1aa', size: 10, align: 'top', strokeWidth: 0 }
     })));
     const options = {
       physics: {
-        barnesHut: { gravitationalConstant: -3000, centralGravity: 0.3, springLength: 120 }
+        barnesHut: { gravitationalConstant: -3000, centralGravity: 0.3, springLength: 130 }
       }
     };
     new vis.Network(container, { nodes, edges }, options);
