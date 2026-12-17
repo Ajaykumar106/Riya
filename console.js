@@ -511,10 +511,11 @@ function renderConsoleHtml({ selfUrl = '', toolsCount = 28, model = 'gemini-3.5-
       top: 0;
       z-index: 20;
     }
-    .topbar-left { display: flex; align-items: center; gap: 12px; min-width: 0; }
+    .topbar-left { display: flex; align-items: center; gap: 12px; flex: 1; min-width: 0; }
+    .topbar-left > div { min-width: 0; width: 100%; }
     .view-heading { font-size: 15px; font-weight: 600; color: var(--text); letter-spacing: -0.01em; }
     .view-sub { font-size: 12px; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .topbar-right { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .topbar-right { display: flex; align-items: center; gap: 8px; flex-shrink: 0; flex-wrap: nowrap; }
 
     .pill {
       display: inline-flex;
@@ -938,7 +939,7 @@ function renderConsoleHtml({ selfUrl = '', toolsCount = 28, model = 'gemini-3.5-
         <div class="topbar-left">
           <div>
             <div class="view-heading" id="topbarTitle">Joya Unified Command Workspace</div>
-            <div class="view-sub" id="topbarSub">Deep public internet research, 2D/3D telemetry simulation, PDF reader, code sandbox, and rules in one view</div>
+            <div class="view-sub" id="topbarSub">Deep public research, 2D/3D simulation, PDF reader, sandbox &amp; rules</div>
           </div>
         </div>
         <div class="topbar-right">
@@ -2311,7 +2312,7 @@ Live intelligence feeds verified via Joya Workspace.
 
         let html = '<div class="dossier-hero">';
         if (d.imageUrl) {
-          html += '<img class="dossier-photo" src="' + esc(d.imageUrl) + '" alt="' + esc(d.canonicalTitle) + '" />';
+          html += '<img class="dossier-photo" referrerpolicy="no-referrer" onerror="this.style.display=\\'none\\'" src="' + esc(d.imageUrl) + '" alt="' + esc(d.canonicalTitle) + '" />';
         }
         html += '<div style="flex:1; min-width:240px;">' +
           '<div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:4px;">' +
