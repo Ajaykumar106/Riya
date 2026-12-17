@@ -26,8 +26,10 @@ async function runTests() {
   assert.strictEqual(compProfile.type, 'company');
   assert.strictEqual(compProfile.domain, 'zerodha.com');
   assert(Array.isArray(compProfile.mxRecords));
+  assert(Array.isArray(compProfile.subdomains));
+  assert(Array.isArray(compProfile.saasDetected));
   assert(compProfile.chartData);
-  console.log(`[PASS] ✅ Company OSINT: Mail Provider: ${compProfile.mailProvider}, CDN: ${compProfile.cdn}, TLS: ${compProfile.tlsCert?.issuer || 'N/A'}, RDAP: ${compProfile.rdapInfo?.registered || 'N/A'}`);
+  console.log(`[PASS] ✅ Company OSINT: Mail Provider: ${compProfile.mailProvider}, CDN: ${compProfile.cdn}, Subdomains: ${compProfile.subdomainsCount ?? 0}, SaaS: ${compProfile.saasDetected.join(', ') || 'None'}, ASN: ${compProfile.ipIntel?.asn || 'N/A'}`);
 
   // 3. Test NotebookLM Synthesizer
   console.log("--- 3. Testing NotebookLM Grounded Synthesizer ---");
@@ -55,8 +57,9 @@ async function runTests() {
   assert.strictEqual(emailProfile.type, 'email');
   assert.strictEqual(emailProfile.domain, 'linux-foundation.org');
   assert(Array.isArray(emailProfile.mxRecords));
+  assert(Array.isArray(emailProfile.publicAccounts));
   assert(emailProfile.chartData);
-  console.log(`[PASS] ✅ Email OSINT: Domain: ${emailProfile.domain}, Provider: ${emailProfile.mailProvider}, MX: ${emailProfile.mxRecords.join(', ')}`);
+  console.log(`[PASS] ✅ Email OSINT: Domain: ${emailProfile.domain}, Provider: ${emailProfile.mailProvider}, Accounts: ${emailProfile.publicAccounts.map(a => a.platform).join(', ') || 'none'}, Commits: ${(emailProfile.publicCommits || []).length}`);
 
   // 5. Test Docx, Xlsx & Multi-Style PDF Generators
   console.log("--- 5. Testing Docx, Xlsx & 5-Style PDF Generators ---");

@@ -1182,7 +1182,11 @@ console.log(JSON.stringify({
                 </div>
               </div>
               <div id="osintCards" class="intel-cards"></div>
-              <pre id="osintOutput" class="out-box" style="height:380px;">Select a preset or enter a public target above to run OSINT verification.</pre>
+              <div id="osintDossier" style="margin-bottom:10px;"></div>
+              <details style="font-size:12px; color:var(--text-muted);">
+                <summary style="cursor:pointer; color:var(--text-secondary);">Raw OSINT JSON</summary>
+                <pre id="osintOutput" class="out-box" style="height:260px; margin-top:8px;">Select a preset or enter a public target above to run OSINT verification.</pre>
+              </details>
             </div>
 
             <div class="card">
@@ -1971,25 +1975,62 @@ Live intelligence feeds verified via Joya Workspace.
         }
         if (intel.type === 'company') {
           cardHtml.push('<div class="mini-card"><div class="mini-k">TLS / RDAP</div><div class="mini-v">' + esc(intel.tlsCert?.issuer || 'Verified HTTPS') + '</div><div class="mini-s">Reg: ' + esc(intel.rdapInfo?.registered || 'N/A') + '</div></div>');
-          cardHtml.push('<div class="mini-card"><div class="mini-k">DNS / CDN</div><div class="mini-v">' + esc((intel.aRecords || [])[0] || intel.cdn || 'DNS Active') + '</div><div class="mini-s">CDN: ' + esc(intel.cdn) + ' · Mail: ' + esc(intel.mailProvider) + '</div></div>');
-          cardHtml.push('<div class="mini-card"><div class="mini-k">Mail Security</div><div class="mini-v">' + esc(intel.securityHeadersScore || 'Checked') + '</div><div class="mini-s">SPF: ' + (intel.spfRecord ? 'Yes' : 'No') + ' · DMARC: ' + (intel.dmarcRecord ? 'Yes' : 'No') + '</div></div>');
+          cardHtml.push('<div class="mini-card"><div class="mini-k">Hosting / ASN</div><div class="mini-v">' + esc(intel.ipIntel?.org || (intel.aRecords || [])[0] || 'DNS Active') + '</div><div class="mini-s">' + esc(intel.ipIntel?.asn || '') + ' · CDN: ' + esc(intel.cdn) + '</div></div>');
+          cardHtml.push('<div class="mini-card"><div class="mini-k">Subdomains (crt.sh)</div><div class="mini-v">' + esc(intel.subdomainsCount ?? (intel.subdomains || []).length) + ' Found</div><div class="mini-s">SPF: ' + (intel.spfRecord ? 'Yes' : 'No') + ' · DMARC: ' + (intel.dmarcRecord ? 'Yes' : 'No') + '</div></div>');
         }
         if (intel.type === 'developer') {
           cardHtml.push('<div class="mini-card"><div class="mini-k">GitHub Identity</div><div class="mini-v">' + esc(intel.name || intel.username) + '</div><div class="mini-s">' + esc(intel.location || 'Public') + ' · ' + esc(intel.accountAgeYears || '') + '</div></div>');
-          cardHtml.push('<div class="mini-card"><div class="mini-k">Repositories</div><div class="mini-v">' + esc(intel.publicRepos) + ' Public</div><div class="mini-s">Followers: ' + esc(intel.followers) + ' · Stars: ' + esc(intel.totalStarsOnRecent) + '</div></div>');
+          cardHtml.push('<div class="mini-card"><div class="mini-k">Repositories</div><div class="mini-v">' + esc(intel.publicRepos) + ' Public</div><div class="mini-s">Followers: ' + esc(intel.followers) + ' · Accounts: ' + esc((intel.publicAccounts || []).length) + '</div></div>');
           cardHtml.push('<div class="mini-card"><div class="mini-k">Primary Stack</div><div class="mini-v">' + esc((intel.primaryLanguages || [])[0] || 'Multi-Lang') + '</div><div class="mini-s">' + esc((intel.primaryLanguages || []).join(', ')) + '</div></div>');
         }
         if (intel.type === 'email') {
-          cardHtml.push('<div class="mini-card"><div class="mini-k">Mail Provider</div><div class="mini-v">' + esc(intel.mailProvider || 'Custom') + '</div><div class="mini-s">SPF: ' + (intel.spfRecord ? 'Yes' : 'No') + ' · DMARC: ' + (intel.dmarcRecord ? 'Yes' : 'No') + '</div></div>');
-          cardHtml.push('<div class="mini-card"><div class="mini-k">Public Footprint</div><div class="mini-v">' + esc(intel.githubUser?.login || intel.gravatarProfile?.displayName || 'MX Only') + '</div><div class="mini-s">GitHub: ' + (intel.githubUser ? 'Matched' : 'None') + ' · Gravatar: ' + (intel.gravatarProfile ? 'Found' : 'None') + '</div></div>');
+          cardHtml.push('<div class="mini-card"><div class="mini-k">Mail Infrastructure</div><div class="mini-v">' + esc(intel.mailProvider || 'Custom') + '</div><div class="mini-s">SPF: ' + (intel.spfRecord ? 'Yes' : 'No') + ' · DMARC: ' + (intel.dmarcRecord ? 'Yes' : 'No') + '</div></div>');
+          cardHtml.push('<div class="mini-card"><div class="mini-k">Matched Public Profiles</div><div class="mini-v">' + esc((intel.publicAccounts || []).length + (intel.gravatarProfile ? 1 : 0)) + ' Found</div><div class="mini-s">Commits: ' + esc((intel.publicCommits || []).length) + ' · GitHub: ' + (intel.githubUser ? esc(intel.githubUser.login) : 'None') + '</div></div>');
         }
         if (intel.type === 'entity') {
           cardHtml.push('<div class="mini-card"><div class="mini-k">Wikipedia / Wikidata</div><div class="mini-v">' + esc(intel.entity) + '</div><div class="mini-s">' + esc(intel.description || '') + '</div></div>');
           cardHtml.push('<div class="mini-card"><div class="mini-k">News Headlines</div><div class="mini-v">' + esc((intel.recentHeadlines || []).length) + ' Found</div><div class="mini-s">' + esc((intel.recentHeadlines?.[0]?.title || '').slice(0, 75)) + '</div></div>');
         }
         cards.innerHTML = cardHtml.join('');
+
+        // Structured readable dossier (subdomains, SaaS, accounts, commits, Wayback, robots/security)
+        const dBlocks = [];
+        if (intel.subdomains?.length) {
+          dBlocks.push('<div class="mini-card" style="margin-bottom:8px;"><div class="mini-k">Discovered Subdomains (Certificate Transparency)</div><div class="chat-prompts" style="margin-top:6px;">' +
+            intel.subdomains.slice(0, 18).map(s => '<span class="pill">' + esc(s) + '</span>').join('') +
+            '</div></div>');
+        }
+        if (intel.saasDetected?.length || intel.securityTxtContact || intel.waybackSnapshot) {
+          dBlocks.push('<div class="mini-card" style="margin-bottom:8px;"><div class="mini-k">Infrastructure Intelligence &amp; SaaS Stack</div><div style="font-size:12.5px; color:var(--text-secondary); line-height:1.6;">' +
+            (intel.saasDetected?.length ? '<strong>Verified SaaS (DNS TXT):</strong> ' + esc(intel.saasDetected.join(', ')) + '<br>' : '') +
+            (intel.securityTxtContact ? '<strong>security.txt Contact:</strong> ' + esc(intel.securityTxtContact) + '<br>' : '') +
+            (intel.robotsDisallowed?.length ? '<strong>robots.txt Disallowed Paths:</strong> <code>' + esc(intel.robotsDisallowed.slice(0, 6).join(', ')) + '</code><br>' : '') +
+            (intel.waybackSnapshot ? '<strong>Archive Snapshot:</strong> <a href="' + esc(intel.waybackSnapshot.url) + '" target="_blank" rel="noopener noreferrer" style="color:#60a5fa;">Wayback Machine (' + esc(intel.waybackSnapshot.timestamp.slice(0, 8)) + ') &nearr;</a>' : '') +
+            '</div></div>');
+        }
+        if (intel.publicAccounts?.length) {
+          dBlocks.push('<div class="mini-card" style="margin-bottom:8px;"><div class="mini-k">Verified Public Accounts (' + esc(intel.usernamePart || intel.username) + ')</div><div style="display:flex; flex-direction:column; gap:6px; margin-top:6px;">' +
+            intel.publicAccounts.map(a =>
+              '<div style="font-size:12.5px;"><a href="' + esc(a.url) + '" target="_blank" rel="noopener noreferrer" style="color:#60a5fa; font-weight:500;">' + esc(a.platform) + ' (@' + esc(a.handle) + ') &nearr;</a> <span style="color:var(--text-muted);">— ' + esc(a.details) + '</span></div>'
+            ).join('') +
+            '</div></div>');
+        }
+        if (intel.publicCommits?.length) {
+          dBlocks.push('<div class="mini-card" style="margin-bottom:8px;"><div class="mini-k">Public GitHub Commit Author Traces</div>' +
+            intel.publicCommits.map(c =>
+              '<div style="font-size:12px;"><a href="' + esc(c.url) + '" target="_blank" rel="noopener noreferrer" style="color:#60a5fa;">' + esc(c.repo) + '</a> — ' + esc(c.authorName) + ' (' + esc(c.date) + ')</div>'
+            ).join('') +
+            '</div>');
+        }
+        if (intel.breachCheckUrl) {
+          dBlocks.push('<div style="font-size:12px; color:var(--text-muted); margin-bottom:6px;">Check public breach exposure directly: <a href="' + esc(intel.breachCheckUrl) + '" target="_blank" rel="noopener noreferrer" style="color:#60a5fa;">Have I Been Pwned &nearr;</a></div>');
+        }
+        const dosEl = document.getElementById('osintDossier');
+        if (dosEl) dosEl.innerHTML = dBlocks.join('') || '<div style="font-size:12.5px; color:var(--text-muted);">Summary loaded — expand Raw JSON below for full records.</div>';
+
         out.textContent = JSON.stringify(intel, null, 2);
         loadOntologyGraph(false);
+        loadAuditAndApprovals();
       } catch (e) {
         out.textContent = 'OSINT Error: ' + e.message;
       } finally {

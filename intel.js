@@ -203,6 +203,63 @@ async function profileTarget(targetInput, targetType = 'auto') {
   }
 }
 
+// Helper: Cross-platform public account lookup (HTTP-verified only, zero guessed URLs)
+async function lookupPublicAccounts(rawHandle) {
+  const handle = String(rawHandle || '').replace(/^@/, '').trim().toLowerCase();
+  if (!handle || !/^[a-z0-9._-]{2,39}$/i.test(handle)) return [];
+  const enc = encodeURIComponent(handle);
+  const probes = [
+    {
+      platform: 'GitHub',
+      url: `https://api.github.com/users/${enc}`,
+      parse: d => d?.login ? { url: d.html_url, handle: d.login, details: `${d.public_repos ?? 0} repos · ${d.followers ?? 0} followers${d.bio ? ' · ' + d.bio.slice(0, 60) : ''}` } : null
+    },
+    {
+      platform: 'GitLab',
+      url: `https://gitlab.com/api/v4/users?username=${enc}`,
+      parse: d => Array.isArray(d) && d[0]?.username ? { url: d[0].web_url, handle: d[0].username, details: d[0].name || 'Active GitLab profile' } : null
+    },
+    {
+      platform: 'Dev.to',
+      url: `https://dev.to/api/users/by_username?url=${enc}`,
+      parse: d => d?.username ? { url: `https://dev.to/${d.username}`, handle: d.username, details: d.name || d.summary || 'Dev.to author' } : null
+    },
+    {
+      platform: 'HackerNews',
+      url: `https://hacker-news.firebaseio.com/v0/user/${enc}.json`,
+      parse: d => d?.id ? { url: `https://news.ycombinator.com/user?id=${d.id}`, handle: d.id, details: `Karma: ${d.karma ?? 0}` } : null
+    },
+    {
+      platform: 'Keybase',
+      url: `https://keybase.io/_/api/1.0/user/lookup.json?usernames=${enc}`,
+      parse: d => d?.them?.[0]?.basics?.username ? { url: `https://keybase.io/${d.them[0].basics.username}`, handle: d.them[0].basics.username, details: d.them[0].profile?.full_name || 'Verified Keybase identity' } : null
+    },
+    {
+      platform: 'DockerHub',
+      url: `https://hub.docker.com/v2/users/${enc}/`,
+      parse: d => d?.username ? { url: `https://hub.docker.com/u/${d.username}`, handle: d.username, details: d.full_name || 'DockerHub namespace' } : null
+    },
+    {
+      platform: 'npm',
+      url: `https://registry.npmjs.org/-/v1/search?text=maintainer:${enc}&size=3`,
+      parse: d => Array.isArray(d?.objects) && d.objects.length ? { url: `https://www.npmjs.com/~${enc}`, handle, details: `${d.total || d.objects.length} published packages (e.g. ${d.objects[0].package?.name})` } : null
+    }
+  ];
+
+  const settled = await Promise.allSettled(probes.map(async p => {
+    const res = await fetch(p.url, {
+      headers: { 'User-Agent': 'Joya-OSINT/4.1', 'Accept': 'application/json' },
+      signal: AbortSignal.timeout(4000)
+    });
+    if (!res.ok) return null;
+    const data = await res.json();
+    const parsed = p.parse(data);
+    return parsed ? { platform: p.platform, ...parsed } : null;
+  }));
+
+  return settled.filter(r => r.status === 'fulfilled' && r.value).map(r => r.value);
+}
+
 // 2a. Email OSINT & Public Identity Enrichment
 async function profileEmailAddress(rawEmail) {
   const email = (rawEmail || '').trim().toLowerCase();
@@ -212,99 +269,87 @@ async function profileEmailAddress(rawEmail) {
   const crypto = require('crypto');
   const md5Hash = crypto.createHash('md5').update(email).digest('hex');
 
-  // 1. Check Gravatar Public Profile
-  let gravatarProfile = null;
-  try {
-    const gRes = await fetch(`https://en.gravatar.com/${md5Hash}.json`, {
-      headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)' }
-    });
-    if (gRes.ok) {
-      const gData = await gRes.json();
-      if (gData.entry && gData.entry[0]) {
-        const e = gData.entry[0];
-        gravatarProfile = {
-          displayName: e.displayName || e.preferredUsername || 'N/A',
-          username: e.preferredUsername || 'N/A',
-          profileUrl: e.profileUrl || `https://gravatar.com/${md5Hash}`,
-          aboutMe: e.aboutMe || 'None listed',
-          location: e.currentLocation || 'N/A',
-          photos: (e.photos || []).map(p => p.value),
-          urls: (e.urls || []).map(u => ({ title: u.title || 'Link', url: u.value }))
-        };
-      }
-    }
-  } catch (gErr) {
-    console.warn(`[Gravatar Lookup Warning]:`, gErr.message);
-  }
-
-  // 2. Check GitHub User by Email
-  let githubUser = null;
-  try {
-    const ghRes = await fetch(`https://api.github.com/search/users?q=${encodeURIComponent(email)}`, {
-      headers: { 'User-Agent': 'Riya-StarkTrinity-OSINT/3.0' }
-    });
-    if (ghRes.ok) {
-      const ghData = await ghRes.json();
-      if (ghData.items && ghData.items[0]) {
-        githubUser = {
-          login: ghData.items[0].login,
-          html_url: ghData.items[0].html_url,
-          avatar_url: ghData.items[0].avatar_url
-        };
-      }
-    }
-  } catch (ghErr) {
-    console.warn(`[GitHub Email Lookup Warning]:`, ghErr.message);
-  }
-
-  // 3. Domain & Mail Infrastructure Check
+  // Parallel checks: Gravatar + GitHub user + GitHub public commit author + Multi-platform handle probe + DNS MX/TXT
+  const ghHeaders = { 'User-Agent': 'Joya-OSINT/4.1' };
   const isFreeProvider = /^(gmail\.com|yahoo\.com|hotmail\.com|outlook\.com|icloud\.com|aol\.com|proton\.me|protonmail\.com)$/i.test(domain);
   const isDisposable = /^(10minutemail|tempmail|guerrillamail|mailinator|temp-mail|throwawaymail)\./i.test(domain);
 
-  let mailProvider = isFreeProvider ? `Consumer Freemail (${domain})` : 'Corporate / Custom Domain';
-  let mxRecords = [];
-  try {
-    const mxRes = await fetch(`https://dns.google/resolve?name=${encodeURIComponent(domain)}&type=MX`).then(r => r.json());
-    if (mxRes?.Answer) {
-      mxRecords = mxRes.Answer.map(a => a.data);
-      const mxStr = mxRecords.join(' ').toLowerCase();
-      if (mxStr.includes('google') || mxStr.includes('aspmx')) mailProvider = 'Google Workspace / Gmail';
-      else if (mxStr.includes('outlook') || mxStr.includes('microsoft')) mailProvider = 'Microsoft 365 / Exchange';
-      else if (mxStr.includes('zoho')) mailProvider = 'Zoho Mail';
-      else if (mxStr.includes('proton')) mailProvider = 'ProtonMail';
-    }
-  } catch (mxErr) {
-    console.warn(`[MX Lookup Warning]:`, mxErr.message);
+  const [gRes, ghRes, ghCommitRes, accountsRes, mxRes, txtRes, dmarcRes] = await Promise.allSettled([
+    fetch(`https://en.gravatar.com/${md5Hash}.json`, { headers: { 'User-Agent': 'Mozilla/5.0' }, signal: AbortSignal.timeout(4500) }).then(r => r.ok ? r.json() : null),
+    fetch(`https://api.github.com/search/users?q=${encodeURIComponent(email)}`, { headers: ghHeaders, signal: AbortSignal.timeout(4500) }).then(r => r.ok ? r.json() : null),
+    fetch(`https://api.github.com/search/commits?q=author-email:${encodeURIComponent(email)}&per_page=3`, {
+      headers: { ...ghHeaders, 'Accept': 'application/vnd.github.cloak-preview+json' },
+      signal: AbortSignal.timeout(4500)
+    }).then(r => r.ok ? r.json() : null),
+    lookupPublicAccounts(username),
+    fetch(`https://dns.google/resolve?name=${encodeURIComponent(domain)}&type=MX`, { signal: AbortSignal.timeout(4500) }).then(r => r.json()),
+    fetch(`https://dns.google/resolve?name=${encodeURIComponent(domain)}&type=TXT`, { signal: AbortSignal.timeout(4500) }).then(r => r.json()),
+    fetch(`https://dns.google/resolve?name=_dmarc.${encodeURIComponent(domain)}&type=TXT`, { signal: AbortSignal.timeout(4500) }).then(r => r.json())
+  ]);
+
+  let gravatarProfile = null;
+  if (gRes.status === 'fulfilled' && gRes.value?.entry?.[0]) {
+    const e = gRes.value.entry[0];
+    gravatarProfile = {
+      displayName: e.displayName || e.preferredUsername || 'N/A',
+      username: e.preferredUsername || 'N/A',
+      profileUrl: e.profileUrl || `https://gravatar.com/${md5Hash}`,
+      aboutMe: e.aboutMe || 'None listed',
+      location: e.currentLocation || 'N/A',
+      photos: (e.photos || []).map(p => p.value),
+      urls: (e.urls || []).map(u => ({ title: u.title || 'Link', url: u.value }))
+    };
   }
 
-  // 4. SPF & DMARC DNS Verification
-  let spfRecord = null;
-  let dmarcRecord = null;
-  try {
-    const txtRes = await fetch(`https://dns.google/resolve?name=${encodeURIComponent(domain)}&type=TXT`).then(r => r.json());
-    if (txtRes?.Answer) {
-      const spf = txtRes.Answer.find(a => (a.data || '').toLowerCase().includes('v=spf1'));
-      if (spf) spfRecord = spf.data.replace(/"/g, '');
-    }
-  } catch (_) {}
+  let githubUser = null;
+  if (ghRes.status === 'fulfilled' && ghRes.value?.items?.[0]) {
+    const item = ghRes.value.items[0];
+    githubUser = { login: item.login, html_url: item.html_url, avatar_url: item.avatar_url };
+  }
 
-  try {
-    const dmarcRes = await fetch(`https://dns.google/resolve?name=_dmarc.${encodeURIComponent(domain)}&type=TXT`).then(r => r.json());
-    if (dmarcRes?.Answer) {
-      const dmarc = dmarcRes.Answer.find(a => (a.data || '').toLowerCase().includes('v=dmarc1'));
-      if (dmarc) dmarcRecord = dmarc.data.replace(/"/g, '');
-    }
-  } catch (_) {}
+  const publicCommits = (ghCommitRes.status === 'fulfilled' && Array.isArray(ghCommitRes.value?.items))
+    ? ghCommitRes.value.items.slice(0, 3).map(c => ({
+        repo: c.repository?.full_name,
+        authorName: c.commit?.author?.name,
+        date: c.commit?.author?.date?.split('T')[0],
+        url: c.html_url
+      }))
+    : [];
+
+  const publicAccounts = accountsRes.status === 'fulfilled' ? accountsRes.value : [];
+
+  let mailProvider = isFreeProvider ? `Consumer Freemail (${domain})` : 'Corporate / Custom Domain';
+  let mxRecords = [];
+  if (mxRes.status === 'fulfilled' && mxRes.value?.Answer) {
+    mxRecords = mxRes.value.Answer.map(a => a.data);
+    const mxStr = mxRecords.join(' ').toLowerCase();
+    if (mxStr.includes('google') || mxStr.includes('aspmx')) mailProvider = 'Google Workspace / Gmail';
+    else if (mxStr.includes('outlook') || mxStr.includes('microsoft')) mailProvider = 'Microsoft 365 / Exchange';
+    else if (mxStr.includes('zoho')) mailProvider = 'Zoho Mail';
+    else if (mxStr.includes('proton')) mailProvider = 'ProtonMail';
+  }
+
+  let spfRecord = null;
+  if (txtRes.status === 'fulfilled' && txtRes.value?.Answer) {
+    const spf = txtRes.value.Answer.find(a => (a.data || '').toLowerCase().includes('v=spf1'));
+    if (spf) spfRecord = spf.data.replace(/"/g, '');
+  }
+
+  let dmarcRecord = null;
+  if (dmarcRes.status === 'fulfilled' && dmarcRes.value?.Answer) {
+    const dm = dmarcRes.value.Answer.find(a => (a.data || '').toLowerCase().includes('v=dmarc1'));
+    if (dm) dmarcRecord = dm.data.replace(/"/g, '');
+  }
 
   const chartData = {
     type: 'radar',
     title: `Email Intelligence: ${email.slice(0, 25)}`,
-    labels: ['Public Persona Visibility', 'Corporate Legitimacy', 'Mail Infrastructure Health', 'Developer Footprint', 'Deliverability Confidence'],
+    labels: ['Public Persona', 'Platform Footprint', 'Mail Infra', 'Developer Traces', 'Deliverability'],
     data: [
-      gravatarProfile ? 95 : 30,
-      !isFreeProvider && !isDisposable ? 90 : 50,
+      gravatarProfile ? 95 : 25,
+      Math.min(100, 20 + publicAccounts.length * 20),
       mxRecords.length >= 2 ? 95 : 60,
-      githubUser ? 95 : 25,
+      (githubUser || publicCommits.length) ? 95 : 20,
       !isDisposable ? 92 : 15
     ],
     datasetLabel: 'Identity & Footprint Score (0-100)'
@@ -323,6 +368,9 @@ async function profileEmailAddress(rawEmail) {
     dmarcRecord,
     gravatarProfile,
     githubUser,
+    publicCommits,
+    publicAccounts,
+    breachCheckUrl: `https://haveibeenpwned.com/account/${encodeURIComponent(email)}`,
     chartData
   };
 }
@@ -339,8 +387,11 @@ async function profileGitHubDeveloper(username) {
   }
   const userData = await userRes.json();
 
-  // Fetch recent public repositories
-  const reposRes = await fetch(`https://api.github.com/users/${safeUser}/repos?sort=updated&per_page=10`, { headers });
+  // Fetch recent public repositories + cross-platform public accounts in parallel
+  const [reposRes, publicAccounts] = await Promise.all([
+    fetch(`https://api.github.com/users/${safeUser}/repos?sort=updated&per_page=10`, { headers }),
+    lookupPublicAccounts(username)
+  ]);
   const reposData = reposRes.ok ? await reposRes.json() : [];
 
   // Calculate language distribution & metrics
@@ -404,6 +455,7 @@ async function profileGitHubDeveloper(username) {
     primaryLanguages,
     accountAgeYears: `${accountAgeYears} years`,
     topRepositories: topRepos.slice(0, 6),
+    publicAccounts,
     chartData
   };
 }
@@ -413,32 +465,73 @@ async function profileCompanyDomain(rawDomain) {
   const domain = rawDomain.replace(/^https?:\/\//i, '').replace(/\/.*$/, '').toLowerCase();
   console.log(`>> [OSINT Engine]: Profiling Company Domain: ${domain}`);
 
-  // Query DNS Records via Google DNS-over-HTTPS
-  const dnsRecords = { mx: [], a: [], txt: [], spf: null, dmarc: null };
-  try {
-    const [mxRes, aRes, txtRes, dmarcRes] = await Promise.all([
-      fetch(`https://dns.google/resolve?name=${encodeURIComponent(domain)}&type=MX`, { signal: AbortSignal.timeout(5000) }).then(r => r.json()).catch(() => null),
-      fetch(`https://dns.google/resolve?name=${encodeURIComponent(domain)}&type=A`, { signal: AbortSignal.timeout(5000) }).then(r => r.json()).catch(() => null),
-      fetch(`https://dns.google/resolve?name=${encodeURIComponent(domain)}&type=TXT`, { signal: AbortSignal.timeout(5000) }).then(r => r.json()).catch(() => null),
-      fetch(`https://dns.google/resolve?name=_dmarc.${encodeURIComponent(domain)}&type=TXT`, { signal: AbortSignal.timeout(5000) }).then(r => r.json()).catch(() => null)
-    ]);
+  // Query DNS Records (MX, A, TXT, DMARC, NS, CAA) + Certificate Transparency Subdomains + Wayback in parallel
+  const dnsRecords = { mx: [], a: [], txt: [], ns: [], spf: null, dmarc: null };
+  const [mxRes, aRes, txtRes, dmarcRes, nsRes, crtRes, wbRes] = await Promise.allSettled([
+    fetch(`https://dns.google/resolve?name=${encodeURIComponent(domain)}&type=MX`, { signal: AbortSignal.timeout(5000) }).then(r => r.json()),
+    fetch(`https://dns.google/resolve?name=${encodeURIComponent(domain)}&type=A`, { signal: AbortSignal.timeout(5000) }).then(r => r.json()),
+    fetch(`https://dns.google/resolve?name=${encodeURIComponent(domain)}&type=TXT`, { signal: AbortSignal.timeout(5000) }).then(r => r.json()),
+    fetch(`https://dns.google/resolve?name=_dmarc.${encodeURIComponent(domain)}&type=TXT`, { signal: AbortSignal.timeout(5000) }).then(r => r.json()),
+    fetch(`https://dns.google/resolve?name=${encodeURIComponent(domain)}&type=NS`, { signal: AbortSignal.timeout(5000) }).then(r => r.json()),
+    fetch(`https://crt.sh/?q=%25.${encodeURIComponent(domain)}&output=json`, {
+      headers: { 'User-Agent': 'Joya-OSINT/4.1' },
+      signal: AbortSignal.timeout(6500)
+    }).then(r => r.ok ? r.json() : []),
+    fetch(`https://archive.org/wayback/available?url=${encodeURIComponent(domain)}`, { signal: AbortSignal.timeout(4500) }).then(r => r.ok ? r.json() : null)
+  ]);
 
-    if (mxRes?.Answer) dnsRecords.mx = mxRes.Answer.map(a => a.data);
-    if (aRes?.Answer) dnsRecords.a = aRes.Answer.map(a => a.data);
-    if (txtRes?.Answer) {
-      dnsRecords.txt = txtRes.Answer.map(a => a.data.slice(0, 100));
-      const spf = txtRes.Answer.find(a => (a.data || '').toLowerCase().includes('v=spf1'));
-      if (spf) dnsRecords.spf = spf.data.replace(/"/g, '');
-    }
-    if (dmarcRes?.Answer) {
-      const dm = dmarcRes.Answer.find(a => (a.data || '').toLowerCase().includes('v=dmarc1'));
-      if (dm) dnsRecords.dmarc = dm.data.replace(/"/g, '');
-    }
-  } catch (dnsErr) {
-    console.warn(`[DNS OSINT Warning]:`, dnsErr.message);
+  if (mxRes.status === 'fulfilled' && mxRes.value?.Answer) dnsRecords.mx = mxRes.value.Answer.map(a => a.data);
+  if (aRes.status === 'fulfilled' && aRes.value?.Answer) dnsRecords.a = aRes.value.Answer.map(a => a.data);
+  if (nsRes.status === 'fulfilled' && nsRes.value?.Answer) dnsRecords.ns = nsRes.value.Answer.map(a => a.data);
+  if (txtRes.status === 'fulfilled' && txtRes.value?.Answer) {
+    dnsRecords.txt = txtRes.value.Answer.map(a => a.data.replace(/"/g, '').slice(0, 140));
+    const spf = dnsRecords.txt.find(t => t.toLowerCase().includes('v=spf1'));
+    if (spf) dnsRecords.spf = spf;
+  }
+  if (dmarcRes.status === 'fulfilled' && dmarcRes.value?.Answer) {
+    const dm = dmarcRes.value.Answer.find(a => (a.data || '').toLowerCase().includes('v=dmarc1'));
+    if (dm) dnsRecords.dmarc = dm.data.replace(/"/g, '');
   }
 
-  // Detect HTTP Security, Page Title & Infrastructure Headers + TLS/RDAP in parallel
+  // Detect SaaS stack verified in DNS TXT records
+  const saasDetected = [];
+  const txtJoined = dnsRecords.txt.join(' ').toLowerCase();
+  const saasSignatures = [
+    ['google-site-verification', 'Google Workspace / Search Console'],
+    ['ms=', 'Microsoft 365'],
+    ['atlassian-domain-verification', 'Atlassian (Jira/Confluence)'],
+    ['slack-domain-verification', 'Slack'],
+    ['stripe-verification', 'Stripe'],
+    ['facebook-domain-verification', 'Meta Business'],
+    ['apple-domain-verification', 'Apple Business'],
+    ['docusign=', 'DocuSign'],
+    ['hubspot-developer', 'HubSpot']
+  ];
+  for (const [sig, label] of saasSignatures) {
+    if (txtJoined.includes(sig)) saasDetected.push(label);
+  }
+
+  // Extract unique discovered subdomains from crt.sh CT logs
+  const subSet = new Set();
+  if (crtRes.status === 'fulfilled' && Array.isArray(crtRes.value)) {
+    for (const entry of crtRes.value.slice(0, 250)) {
+      const names = String(entry.name_value || '').split('\n');
+      for (const n of names) {
+        const cleanSub = n.trim().toLowerCase().replace(/^\*\./, '');
+        if (cleanSub.endsWith('.' + domain) && !cleanSub.includes(' ')) subSet.add(cleanSub);
+      }
+    }
+  }
+  const subdomains = Array.from(subSet).sort().slice(0, 25);
+
+  const waybackSnapshot = (wbRes.status === 'fulfilled' && wbRes.value?.archived_snapshots?.closest?.available)
+    ? {
+        url: wbRes.value.archived_snapshots.closest.url,
+        timestamp: wbRes.value.archived_snapshots.closest.timestamp
+      }
+    : null;
+
+  // Detect HTTP Security, Page Title, robots.txt, security.txt, IP ASN/Geo + TLS/RDAP in parallel
   const techStack = {
     server: 'Unknown',
     cdn: 'None detected',
@@ -446,8 +539,12 @@ async function profileCompanyDomain(rawDomain) {
     securityHeadersCount: 0,
     siteTitle: ''
   };
+  let ipIntel = null;
+  let securityTxtContact = null;
+  let robotsDisallowed = [];
 
-  const [httpInfo, infraInfo] = await Promise.all([
+  const primaryIp = dnsRecords.a[0] || '';
+  const [, infraInfo, asnRes, secRes, robRes] = await Promise.all([
     (async () => {
       try {
         const res = await fetch(`https://${domain}`, {
@@ -482,8 +579,28 @@ async function profileCompanyDomain(rawDomain) {
         techStack.server = `Inaccessible or timeout (${httpErr.message})`;
       }
     })(),
-    inspectTlsAndRdap(domain)
+    inspectTlsAndRdap(domain),
+    primaryIp ? fetch(`https://ipwho.is/${encodeURIComponent(primaryIp)}`, { signal: AbortSignal.timeout(4000) }).then(r => r.ok ? r.json() : null).catch(() => null) : Promise.resolve(null),
+    fetch(`https://${domain}/.well-known/security.txt`, { signal: AbortSignal.timeout(3500) }).then(r => r.ok ? r.text() : '').catch(() => ''),
+    fetch(`https://${domain}/robots.txt`, { signal: AbortSignal.timeout(3500) }).then(r => r.ok ? r.text() : '').catch(() => '')
   ]);
+
+  if (asnRes?.success) {
+    ipIntel = {
+      ip: primaryIp,
+      asn: asnRes.connection?.asn ? `AS${asnRes.connection.asn}` : null,
+      org: asnRes.connection?.org || asnRes.connection?.isp || null,
+      country: asnRes.country || null,
+      city: asnRes.city || null
+    };
+  }
+  if (secRes) {
+    const contactMatch = secRes.match(/^Contact:\s*(.+)$/im);
+    if (contactMatch) securityTxtContact = contactMatch[1].trim();
+  }
+  if (robRes) {
+    robotsDisallowed = [...robRes.matchAll(/^Disallow:\s*(.+)$/gim)].map(m => m[1].trim()).filter(Boolean).slice(0, 10);
+  }
 
   // Identify Mail Providers from MX
   let mailProvider = 'Self-Hosted or Custom';
@@ -514,8 +631,16 @@ async function profileCompanyDomain(rawDomain) {
     mailProvider,
     mxRecords: dnsRecords.mx.slice(0, 4),
     aRecords: dnsRecords.a.slice(0, 3),
+    nsRecords: dnsRecords.ns.slice(0, 4),
     spfRecord: dnsRecords.spf,
     dmarcRecord: dnsRecords.dmarc,
+    saasDetected,
+    subdomainsCount: subSet.size,
+    subdomains,
+    ipIntel,
+    securityTxtContact,
+    robotsDisallowed,
+    waybackSnapshot,
     cdn: techStack.cdn,
     server: techStack.server,
     hstsEnabled: techStack.hsts,
