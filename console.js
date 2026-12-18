@@ -372,26 +372,26 @@ function renderConsoleHtml({ selfUrl = '', toolsCount = 28, model = 'gemini-3.5-
   <script src="https://unpkg.com/vis-network/standalone/umd/vis-network.min.js" defer></script>
   <style>
     :root {
-      --bg-app: #09090b;
-      --bg-sidebar: #0c0c0f;
-      --bg-surface: #111115;
-      --bg-elevated: #18181b;
-      --bg-hover: #1f1f24;
-      --bg-input: #09090b;
-      --border: #27272a;
-      --border-strong: #3f3f46;
-      --text: #fafafa;
-      --text-secondary: #a1a1aa;
-      --text-muted: #71717a;
-      --accent: #3b82f6;
-      --accent-hover: #2563eb;
-      --accent-soft: rgba(59, 130, 246, 0.12);
-      --green: #22c55e;
-      --green-soft: rgba(34, 197, 94, 0.12);
-      --amber: #eab308;
-      --amber-soft: rgba(234, 179, 8, 0.12);
-      --red: #ef4444;
-      --red-soft: rgba(239, 68, 68, 0.12);
+      --bg-app: #020817;
+      --bg-sidebar: rgba(4, 13, 30, 0.94);
+      --bg-surface: rgba(8, 22, 48, 0.78);
+      --bg-elevated: rgba(12, 32, 68, 0.72);
+      --bg-hover: rgba(14, 165, 233, 0.14);
+      --bg-input: rgba(3, 11, 26, 0.9);
+      --border: rgba(56, 189, 248, 0.22);
+      --border-strong: rgba(56, 189, 248, 0.45);
+      --text: #f0f9ff;
+      --text-secondary: #bae6fd;
+      --text-muted: #7dd3fc;
+      --accent: #0ea5e9;
+      --accent-hover: #0284c7;
+      --accent-soft: rgba(14, 165, 233, 0.16);
+      --green: #22d3ee;
+      --green-soft: rgba(34, 211, 238, 0.12);
+      --amber: #f59e0b;
+      --amber-soft: rgba(245, 158, 11, 0.14);
+      --red: #f43f5e;
+      --red-soft: rgba(244, 63, 94, 0.14);
       --sky: #38bdf8;
       --sans: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif;
       --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
@@ -399,21 +399,33 @@ function renderConsoleHtml({ selfUrl = '', toolsCount = 28, model = 'gemini-3.5-
       --radius-sm: 7px;
     }
 
-    * { box-sizing: border-box; margin: 0; padding: 0; }
-    html, body { height: 100%; background: var(--bg-app); color: var(--text); font-family: var(--sans); font-size: 14px; line-height: 1.5; -webkit-font-smoothing: antialiased; }
+    * { box-sizing: border-box; margin: 0; padding: 0; scrollbar-width: thin; scrollbar-color: rgba(56, 189, 248, 0.3) transparent; }
+    html, body {
+      height: 100%;
+      background:
+        radial-gradient(ellipse 80% 50% at 55% -10%, rgba(14, 165, 233, 0.22), transparent 60%),
+        radial-gradient(circle at 15% 85%, rgba(37, 99, 235, 0.15), transparent 45%),
+        var(--bg-app);
+      color: var(--text);
+      font-family: var(--sans);
+      font-size: 13.5px;
+      line-height: 1.45;
+      -webkit-font-smoothing: antialiased;
+    }
 
     .app-shell { display: flex; min-height: 100vh; width: 100%; }
 
     /* Sidebar */
     .sidebar {
-      width: 244px;
+      width: 204px;
       flex-shrink: 0;
       background: var(--bg-sidebar);
       border-right: 1px solid var(--border);
+      box-shadow: inset -1px 0 24px rgba(14, 165, 233, 0.06);
       display: flex;
       flex-direction: column;
       justify-content: space-between;
-      padding: 16px 12px;
+      padding: 14px 10px;
       position: sticky;
       top: 0;
       height: 100vh;
@@ -430,7 +442,8 @@ function renderConsoleHtml({ selfUrl = '', toolsCount = 28, model = 'gemini-3.5-
       width: 30px;
       height: 30px;
       border-radius: 8px;
-      background: linear-gradient(135deg, #2563eb, #1d4ed8);
+      background: linear-gradient(135deg, #0ea5e9, #2563eb);
+      box-shadow: 0 0 16px rgba(14, 165, 233, 0.45);
       display: flex;
       align-items: center;
       justify-content: center;
@@ -496,13 +509,13 @@ function renderConsoleHtml({ selfUrl = '', toolsCount = 28, model = 'gemini-3.5-
     .foot-v { color: var(--text); font-size: 11px; font-weight: 500; text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 128px; }
 
     /* Main Workspace */
-    .main-col { flex: 1; min-width: 0; display: flex; flex-direction: column; background: var(--bg-app); }
+    .main-col { flex: 1; min-width: 0; display: flex; flex-direction: column; background: transparent; }
     .topbar {
-      height: 56px;
+      height: 52px;
       border-bottom: 1px solid var(--border);
-      background: rgba(9, 9, 11, 0.85);
-      backdrop-filter: blur(8px);
-      padding: 0 24px;
+      background: rgba(3, 10, 24, 0.86);
+      backdrop-filter: blur(12px);
+      padding: 0 18px;
       display: flex;
       align-items: center;
       justify-content: space-between;
@@ -538,24 +551,93 @@ function renderConsoleHtml({ selfUrl = '', toolsCount = 28, model = 'gemini-3.5-
 
     .status-dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
 
-    .workspace-body { flex: 1; padding: 20px 24px; max-width: 1480px; width: 100%; margin: 0 auto; }
-    .view-pane { display: none; scroll-margin-top: 72px; }
+    .workspace-body { flex: 1; padding: 16px 20px; max-width: 1520px; width: 100%; margin: 0 auto; }
+    .view-pane { display: none; scroll-margin-top: 64px; }
     .view-pane.active { display: block; }
-    .workspace-body.mode-all { display: flex; flex-direction: column; gap: 22px; }
+    .workspace-body.mode-all { display: flex; flex-direction: column; gap: 16px; }
     .workspace-body.mode-all .view-pane { display: block; }
+
+    /* Single-Screen Stark 3x2 Cockpit Grid on Desktop */
+    @media (min-width: 1160px) {
+      .workspace-body.mode-all {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        grid-template-rows: repeat(2, minmax(0, 1fr));
+        height: calc(100vh - 52px);
+        max-width: none;
+        padding: 10px 12px;
+        gap: 10px;
+        overflow: hidden;
+      }
+      .workspace-body.mode-all .view-pane {
+        height: 100%;
+        min-height: 0;
+        overflow-y: auto;
+        border: 1px solid var(--border);
+        border-radius: var(--radius);
+        background: var(--bg-surface);
+        backdrop-filter: blur(12px);
+        box-shadow: inset 0 1px 0 rgba(125, 211, 252, 0.14), 0 8px 28px rgba(2, 8, 23, 0.48);
+        padding: 10px 12px;
+      }
+      .workspace-body.mode-all #view-research { order: 1; }
+      .workspace-body.mode-all #view-world { order: 2; }
+      .workspace-body.mode-all #view-osint { order: 3; }
+      .workspace-body.mode-all #view-chat { order: 4; }
+      .workspace-body.mode-all #view-docs { order: 5; }
+      .workspace-body.mode-all #view-rules { order: 6; }
+
+      .workspace-body.mode-all .view-pane > .card,
+      .workspace-body.mode-all .grid-chat > .card,
+      .workspace-body.mode-all .grid-world > .card,
+      .workspace-body.mode-all .grid-osint > .card,
+      .workspace-body.mode-all .grid-docs > .card,
+      .workspace-body.mode-all .grid-2 > .card {
+        background: transparent;
+        border: none;
+        box-shadow: none;
+        padding: 0;
+      }
+      .workspace-body.mode-all .grid-chat,
+      .workspace-body.mode-all .grid-world,
+      .workspace-body.mode-all .grid-osint,
+      .workspace-body.mode-all .grid-2,
+      .workspace-body.mode-all .grid-docs {
+        grid-template-columns: 1fr;
+        gap: 10px;
+      }
+      .workspace-body.mode-all .kpi-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 6px;
+        margin-bottom: 8px;
+      }
+      .workspace-body.mode-all .kpi-card { padding: 7px 9px; }
+      .workspace-body.mode-all .kpi-val { font-size: 14px; margin-top: 2px; }
+      .workspace-body.mode-all .kpi-meta { font-size: 10.5px; margin-top: 1px; }
+      .workspace-body.mode-all .geo-frame { height: 210px; }
+      .workspace-body.mode-all #ontologyNetwork { height: 210px; }
+      .workspace-body.mode-all .panel-tall { height: auto; min-height: 0; }
+      .workspace-body.mode-all .chat-log { height: 150px; min-height: 120px; margin-bottom: 8px; }
+      .workspace-body.mode-all textarea.code-input { min-height: 95px !important; }
+      .workspace-body.mode-all .feed-list { max-height: 165px; }
+      .workspace-body.mode-all .card-head { margin-bottom: 8px; }
+      .workspace-body.mode-all .card-desc { display: none; }
+    }
     .dossier-hero { display: flex; gap: 16px; align-items: flex-start; margin-bottom: 14px; flex-wrap: wrap; }
-    .dossier-photo { width: 88px; height: 88px; object-fit: cover; border-radius: 10px; border: 1px solid var(--border-strong); background: var(--bg-panel); flex-shrink: 0; }
-    .section-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 10px; margin-bottom: 12px; }
-    .doc-quote { background: var(--bg-input); border: 1px solid var(--border); border-left: 3px solid var(--accent); border-radius: var(--radius-sm); padding: 10px 12px; font-size: 12.5px; color: var(--text-secondary); }
-    .doc-quote a { color: #60a5fa; text-decoration: none; font-weight: 500; }
+    .dossier-photo { width: 88px; height: 88px; object-fit: cover; border-radius: 10px; border: 1px solid var(--border-strong); background: var(--bg-elevated); flex-shrink: 0; }
+    .section-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 8px; margin-bottom: 10px; }
+    .doc-quote { background: var(--bg-input); border: 1px solid var(--border); border-left: 3px solid var(--accent); border-radius: var(--radius-sm); padding: 9px 11px; font-size: 12px; color: var(--text-secondary); }
+    .doc-quote a { color: #38bdf8; text-decoration: none; font-weight: 500; }
     .doc-quote a:hover { text-decoration: underline; }
 
     /* Cards & Grids */
     .card {
       background: var(--bg-surface);
       border: 1px solid var(--border);
+      backdrop-filter: blur(12px);
+      box-shadow: inset 0 1px 0 rgba(125, 211, 252, 0.12), 0 8px 26px rgba(2, 8, 23, 0.42);
       border-radius: var(--radius);
-      padding: 16px 18px;
+      padding: 15px 17px;
     }
     .card-head {
       display: flex;
@@ -719,7 +801,7 @@ function renderConsoleHtml({ selfUrl = '', toolsCount = 28, model = 'gemini-3.5-
       height: 430px;
     }
     canvas#radarCanvas { width: 100%; height: 100%; display: block; }
-    #globeWrap { width: 100%; height: 100%; display: none; position: relative; background: #09090b; }
+    #globeWrap { width: 100%; height: 100%; display: none; position: relative; background: #020a18; }
     #globeCanvas { width: 100%; height: 100%; }
     .globe-overlay {
       position: absolute;
@@ -944,7 +1026,7 @@ function renderConsoleHtml({ selfUrl = '', toolsCount = 28, model = 'gemini-3.5-
         </div>
         <div class="topbar-right">
           <div class="segmented">
-            <button id="btnLayoutAll" class="seg-btn active" onclick="setLayoutMode('all')">All-in-One Hub</button>
+            <button id="btnLayoutAll" class="seg-btn active" onclick="setLayoutMode('all')">Stark Cockpit</button>
             <button id="btnLayoutFocus" class="seg-btn" onclick="setLayoutMode('focus')">Single Section</button>
           </div>
           <span class="pill green" id="secChip"><span class="status-dot"></span>SSRF &amp; Sandbox Guard</span>
@@ -1682,11 +1764,11 @@ Live intelligence feeds verified via Joya Workspace.
       if (!canvas) return;
       const ctx = canvas.getContext('2d');
       const w = canvas.width, h = canvas.height;
-      ctx.fillStyle = '#09090b';
+      ctx.fillStyle = '#020a18';
       ctx.fillRect(0, 0, w, h);
 
-      // Subtle coordinate grid
-      ctx.strokeStyle = 'rgba(39, 39, 42, 0.75)';
+      // Subtle Stark coordinate grid
+      ctx.strokeStyle = 'rgba(56, 189, 248, 0.12)';
       ctx.lineWidth = 1;
       for (let lon = -150; lon <= 150; lon += 30) {
         const [x] = project(lon, 0, w, h);
@@ -1698,8 +1780,8 @@ Live intelligence feeds verified via Joya Workspace.
       }
 
       // Continents
-      ctx.fillStyle = '#18181b';
-      ctx.strokeStyle = '#3f3f46';
+      ctx.fillStyle = 'rgba(14, 165, 233, 0.16)';
+      ctx.strokeStyle = 'rgba(56, 189, 248, 0.5)';
       ctx.lineWidth = 1.1;
       for (const poly of CONTINENTS) {
         ctx.beginPath();
